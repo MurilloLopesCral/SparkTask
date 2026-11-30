@@ -21,6 +21,7 @@ O **grupo** fica atrelado à chave na criação (melhor para Claude Desktop, que
 |------|--------|
 | `whoami` | — |
 | `list_projects` | `projects:read` |
+| `list_project_calendar` | `projects:read` — roadmap (versões + fases Impl./QO/QP); filtro opcional `projectId` |
 | `list_tasks` | `tasks:read` — filtros: status, projectId, ownerId, mine, search, updatedFrom/To, finishedFrom/To, dueBefore/After, orderBy, order, limit |
 | `get_task` | `tasks:read` |
 | `create_task` | `tasks:write` |
@@ -28,6 +29,13 @@ O **grupo** fica atrelado à chave na criação (melhor para Claude Desktop, que
 | `start_execution` | `executions:write` |
 | `pause_execution` | `executions:write` |
 | `finish_execution` | `executions:write` |
+| `list_recurrences` | `recurrences:read` — filtros: projectId, enabled |
+| `get_recurrence` | `recurrences:read` |
+| `create_recurrence` | `recurrences:write` |
+| `update_recurrence` | `recurrences:write` — patch parcial; só `enabled` pausa/reativa |
+| `delete_recurrence` | `recurrences:write` |
+
+Chaves antigas não ganham `recurrences:*` automaticamente — edite/recrie a chave em **Perfil → MCP**.
 
 ## Claude Desktop (`mcp-remote`)
 

@@ -4,6 +4,17 @@ import { db } from '../db';
 import { project, task } from '../db/schema';
 import { finishExecution, pauseExecution, startExecution } from '../executions';
 import { getGroupById } from '../groups';
+import { getRoadmapProjects } from '../projects';
+import {
+	createRecurrence,
+	deleteRecurrence,
+	getRecurrenceById,
+	listRecurrencesForUser,
+	materializeDueRecurrences,
+	setRecurrenceEnabled,
+	updateRecurrence,
+	userCanAccessRecurrence
+} from '../recurrence';
 import {
 	createTask,
 	updateTaskFields,
@@ -16,6 +27,12 @@ import { hasScope, type McpScope } from './scopes';
 
 const TZ = sql.raw("'America/Sao_Paulo'");
 const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+const recurrenceFrequency = z.enum(['daily', 'weekly', 'monthly']);
+const dueOffsetMode = z.enum(['same_day', 'after_days', 'after_business_days']);
+const taskPriority = z.enum(['low', 'medium', 'high', 'critical']);
+const taskType = z.enum(['mandatory', 'optional', 'desirable']);
+const taskKind = z.enum(['error', 'improvement']);
 
 type JsonSchema = Record<string, unknown>;
 
@@ -176,6 +193,132 @@ export const MCP_TOOLS: McpToolDefinition[] = [
 			required: ['taskId'],
 			additionalProperties: false
 		}
+	},
+	{
+		name: 'list_project_calendar',
+		description:
+			'Calendário de projetos (roadmap Gantt): versões do grupo com fases Implementação, QO e QP (datas YYYY-MM-DD). Equivale à aba Projetos do calendário.',
+		requiredScope: 'projects:read',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				projectId: {
+					type: 'string',
+					format: 'uuid',
+					description: 'Filtra uma versão/projeto específico.'
+				}
+			},
+			additionalProperties: false
+		}
+	},
+	{
+		name: 'list_recurrences',
+		description: 'Lista templates de recorrência do grupo da chave.',
+		requiredScope: 'recurrences:read',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				projectId: { type: 'string', format: 'uuid' },
+				enabled: { type: 'boolean', description: 'Filtra só ativas ou só pausadas.' }
+			},
+			additionalProperties: false
+		}
+	},
+	{
+		name: 'get_recurrence',
+		description: 'Detalha uma recorrência pelo id.',
+		requiredScope: 'recurrences:read',
+		inputSchema: {
+			type: 'object',
+			properties: { recurrenceId: { type: 'string', format: 'uuid' } },
+			required: ['recurrenceId'],
+			additionalProperties: false
+		}
+	},
+	{
+		name: 'create_recurrence',
+		description:
+			'Cria um template de recorrência (daily/weekly/monthly) e materializa ocorrências vencidas. weekDays: 1=seg … 7=dom.',
+		requiredScope: 'recurrences:write',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				projectId: { type: 'string', format: 'uuid' },
+				title: { type: 'string', minLength: 1, maxLength: 255 },
+				description: { type: 'string', maxLength: 8000 },
+				priority: { type: 'string', enum: ['low', 'medium', 'high', 'critical'] },
+				type: { type: 'string', enum: ['mandatory', 'optional', 'desirable'] },
+				kind: { type: 'string', enum: ['error', 'improvement'] },
+				ownerId: { type: 'string', format: 'uuid' },
+				frequency: { type: 'string', enum: ['daily', 'weekly', 'monthly'] },
+				weekdaysOnly: { type: 'boolean' },
+				weekDays: {
+					type: 'array',
+					items: { type: 'integer', minimum: 1, maximum: 7 },
+					description: 'Obrigatório se frequency=weekly (1=seg … 7=dom).'
+				},
+				dayOfMonth: {
+					type: 'integer',
+					minimum: 1,
+					maximum: 31,
+					description: 'Obrigatório se frequency=monthly.'
+				},
+				timezone: { type: 'string', maxLength: 64 },
+				startFrom: { type: 'string', description: 'YYYY-MM-DD — primeira ocorrência.' },
+				dueOffsetMode: {
+					type: 'string',
+					enum: ['same_day', 'after_days', 'after_business_days']
+				},
+				dueOffsetDays: { type: 'integer', minimum: 0, maximum: 90 }
+			},
+			required: ['projectId', 'title', 'priority', 'type', 'kind', 'frequency'],
+			additionalProperties: false
+		}
+	},
+	{
+		name: 'update_recurrence',
+		description:
+			'Atualiza campos da recorrência. Envie só enabled para pausar/reativar. Materializa se ativo.',
+		requiredScope: 'recurrences:write',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				recurrenceId: { type: 'string', format: 'uuid' },
+				projectId: { type: 'string', format: 'uuid' },
+				title: { type: 'string', minLength: 1, maxLength: 255 },
+				description: { type: 'string', maxLength: 8000 },
+				priority: { type: 'string', enum: ['low', 'medium', 'high', 'critical'] },
+				type: { type: 'string', enum: ['mandatory', 'optional', 'desirable'] },
+				kind: { type: 'string', enum: ['error', 'improvement'] },
+				ownerId: { type: 'string', format: 'uuid', nullable: true },
+				frequency: { type: 'string', enum: ['daily', 'weekly', 'monthly'] },
+				weekdaysOnly: { type: 'boolean' },
+				weekDays: { type: 'array', items: { type: 'integer', minimum: 1, maximum: 7 } },
+				dayOfMonth: { type: 'integer', minimum: 1, maximum: 31, nullable: true },
+				timezone: { type: 'string', maxLength: 64 },
+				startFrom: { type: 'string', description: 'YYYY-MM-DD' },
+				dueOffsetMode: {
+					type: 'string',
+					enum: ['same_day', 'after_days', 'after_business_days']
+				},
+				dueOffsetDays: { type: 'integer', minimum: 0, maximum: 90 },
+				enabled: { type: 'boolean' }
+			},
+			required: ['recurrenceId'],
+			additionalProperties: false
+		}
+	},
+	{
+		name: 'delete_recurrence',
+		description:
+			'Remove o template de recorrência. Tarefas já geradas permanecem (recurrenceId → null).',
+		requiredScope: 'recurrences:write',
+		inputSchema: {
+			type: 'object',
+			properties: { recurrenceId: { type: 'string', format: 'uuid' } },
+			required: ['recurrenceId'],
+			additionalProperties: false
+		}
 	}
 ];
 
@@ -206,6 +349,17 @@ async function assertTaskInGroup(taskId: string, groupId: string, userId: string
 		return { ok: false as const, message: 'Tarefa fora do grupo desta chave.' };
 	}
 	return { ok: true as const };
+}
+
+async function assertRecurrenceInGroup(recurrenceId: string, groupId: string, userId: string) {
+	if (!(await userCanAccessRecurrence(userId, recurrenceId))) {
+		return { ok: false as const, message: 'Recorrência não encontrada ou sem acesso.' };
+	}
+	const row = await getRecurrenceById(recurrenceId);
+	if (!row || row.project.groupId !== groupId) {
+		return { ok: false as const, message: 'Recorrência fora do grupo desta chave.' };
+	}
+	return { ok: true as const, recurrence: row };
 }
 
 async function projectIdsForGroup(groupId: string) {
@@ -249,14 +403,34 @@ const createTaskSchema = z.object({
 	projectVersionId: z.string().uuid().optional(),
 	title: z.string().min(1).max(255),
 	description: z.string().max(8000).optional(),
-	priority: z.enum(['low', 'medium', 'high', 'critical']),
-	type: z.enum(['mandatory', 'optional', 'desirable']),
-	kind: z.enum(['error', 'improvement']).optional(),
-	dueDate: z
-		.string()
-		.regex(/^\d{4}-\d{2}-\d{2}$/)
-		.optional(),
+	priority: taskPriority,
+	type: taskType,
+	kind: taskKind.optional(),
+	dueDate: dateString.optional(),
 	ownerId: z.string().uuid().optional()
+});
+
+const createRecurrenceSchema = z.object({
+	projectId: z.string().uuid(),
+	title: z.string().min(1).max(255),
+	description: z.string().max(8000).optional().nullable(),
+	priority: taskPriority,
+	type: taskType,
+	kind: taskKind,
+	ownerId: z.string().uuid().optional().nullable(),
+	frequency: recurrenceFrequency,
+	weekdaysOnly: z.boolean().optional(),
+	weekDays: z.array(z.number().int().min(1).max(7)).optional(),
+	dayOfMonth: z.number().int().min(1).max(31).optional().nullable(),
+	timezone: z.string().max(64).optional(),
+	startFrom: dateString.optional(),
+	dueOffsetMode: dueOffsetMode.optional(),
+	dueOffsetDays: z.number().int().min(0).max(90).optional()
+});
+
+const updateRecurrenceSchema = createRecurrenceSchema.partial().extend({
+	recurrenceId: z.string().uuid(),
+	enabled: z.boolean().optional()
 });
 
 export async function callMcpTool(
@@ -515,6 +689,134 @@ export async function callMcpTool(
 				execution: result.execution,
 				status: result.status
 			});
+		}
+		case 'list_project_calendar': {
+			const projectId =
+				typeof args.projectId === 'string' && z.string().uuid().safeParse(args.projectId).success
+					? args.projectId
+					: undefined;
+			const rows = (await getRoadmapProjects(ctx.userId)).filter((r) => r.groupId === ctx.groupId);
+			const versions = projectId ? rows.filter((r) => r.projectId === projectId) : rows;
+			if (projectId && versions.length === 0) {
+				return toolError('projectId fora do grupo desta chave ou sem versões.');
+			}
+			return toolResult({ versions });
+		}
+		case 'list_recurrences': {
+			const projectId =
+				typeof args.projectId === 'string' && z.string().uuid().safeParse(args.projectId).success
+					? args.projectId
+					: undefined;
+			const enabled = typeof args.enabled === 'boolean' ? args.enabled : undefined;
+			let rows = await listRecurrencesForUser(ctx.userId, ctx.groupId);
+			if (projectId) {
+				if (!(await projectIdsForGroup(ctx.groupId)).includes(projectId)) {
+					return toolError('projectId fora do grupo desta chave.');
+				}
+				rows = rows.filter((r) => r.projectId === projectId);
+			}
+			if (enabled !== undefined) rows = rows.filter((r) => r.enabled === enabled);
+			return toolResult({ recurrences: rows });
+		}
+		case 'get_recurrence': {
+			const recurrenceId = typeof args.recurrenceId === 'string' ? args.recurrenceId : '';
+			const gate = await assertRecurrenceInGroup(recurrenceId, ctx.groupId, ctx.userId);
+			if (!gate.ok) return toolError(gate.message);
+			return toolResult({ recurrence: gate.recurrence });
+		}
+		case 'create_recurrence': {
+			const parsed = createRecurrenceSchema.safeParse(args);
+			if (!parsed.success) return toolError('Argumentos inválidos para create_recurrence.');
+			if (!(await userCanAccessProject(ctx.userId, parsed.data.projectId))) {
+				return toolError('Projeto sem acesso.');
+			}
+			const [proj] = await db
+				.select({ groupId: project.groupId })
+				.from(project)
+				.where(eq(project.id, parsed.data.projectId))
+				.limit(1);
+			if (!proj || proj.groupId !== ctx.groupId) {
+				return toolError('Projeto fora do grupo desta chave.');
+			}
+			if (parsed.data.ownerId) {
+				const okOwner = await userIsMemberOfProjectGroup(
+					parsed.data.ownerId,
+					parsed.data.projectId
+				);
+				if (!okOwner) return toolError('ownerId não pertence ao grupo do projeto.');
+			}
+
+			const result = await createRecurrence({
+				projectId: parsed.data.projectId,
+				title: parsed.data.title,
+				description: parsed.data.description ?? null,
+				priority: parsed.data.priority,
+				type: parsed.data.type,
+				kind: parsed.data.kind,
+				ownerId: parsed.data.ownerId ?? ctx.userId,
+				createdBy: ctx.userId,
+				frequency: parsed.data.frequency,
+				weekdaysOnly: parsed.data.weekdaysOnly,
+				weekDays: parsed.data.weekDays,
+				dayOfMonth: parsed.data.dayOfMonth,
+				timezone: parsed.data.timezone,
+				startFrom: parsed.data.startFrom,
+				dueOffsetMode: parsed.data.dueOffsetMode,
+				dueOffsetDays: parsed.data.dueOffsetDays
+			});
+			if (!result.ok) return toolError(result.message);
+			await materializeDueRecurrences();
+			return toolResult({ recurrence: result.recurrence });
+		}
+		case 'update_recurrence': {
+			const parsed = updateRecurrenceSchema.safeParse(args);
+			if (!parsed.success) return toolError('Argumentos inválidos para update_recurrence.');
+			const gate = await assertRecurrenceInGroup(
+				parsed.data.recurrenceId,
+				ctx.groupId,
+				ctx.userId
+			);
+			if (!gate.ok) return toolError(gate.message);
+
+			const { recurrenceId, ...patch } = parsed.data;
+			if (patch.projectId) {
+				if (!(await userCanAccessProject(ctx.userId, patch.projectId))) {
+					return toolError('Projeto sem acesso.');
+				}
+				const [proj] = await db
+					.select({ groupId: project.groupId })
+					.from(project)
+					.where(eq(project.id, patch.projectId))
+					.limit(1);
+				if (!proj || proj.groupId !== ctx.groupId) {
+					return toolError('Projeto fora do grupo desta chave.');
+				}
+			}
+			const projectIdForOwner = patch.projectId ?? gate.recurrence.projectId;
+			if (patch.ownerId) {
+				const okOwner = await userIsMemberOfProjectGroup(patch.ownerId, projectIdForOwner);
+				if (!okOwner) return toolError('ownerId não pertence ao grupo do projeto.');
+			}
+
+			if (patch.enabled !== undefined && Object.keys(patch).length === 1) {
+				const result = await setRecurrenceEnabled(recurrenceId, patch.enabled);
+				if (!result.ok) return toolError(result.message);
+				if (patch.enabled) await materializeDueRecurrences();
+				return toolResult({ recurrence: result.recurrence });
+			}
+
+			const result = await updateRecurrence(recurrenceId, patch);
+			if (!result.ok) return toolError(result.message);
+			await materializeDueRecurrences();
+			return toolResult({ recurrence: result.recurrence });
+		}
+		case 'delete_recurrence': {
+			const recurrenceId = typeof args.recurrenceId === 'string' ? args.recurrenceId : '';
+			const gate = await assertRecurrenceInGroup(recurrenceId, ctx.groupId, ctx.userId);
+			if (!gate.ok) return toolError(gate.message);
+			const result = await deleteRecurrence(recurrenceId);
+			if (!result.ok) return toolError(result.message);
+			return toolResult({ ok: true, recurrenceId });
 		}
 		default:
 			return toolError(`Tool não implementada: ${name}`);

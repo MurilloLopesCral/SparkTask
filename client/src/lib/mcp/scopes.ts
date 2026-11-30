@@ -3,23 +3,29 @@ export const MCP_SCOPES = [
 	'projects:read',
 	'tasks:read',
 	'tasks:write',
-	'executions:write'
+	'executions:write',
+	'recurrences:read',
+	'recurrences:write'
 ] as const;
 
 export type McpScope = (typeof MCP_SCOPES)[number];
 
 export const MCP_SCOPE_LABELS: Record<McpScope, string> = {
-	'projects:read': 'Ler projetos',
+	'projects:read': 'Ler projetos / calendário de projetos',
 	'tasks:read': 'Ler tarefas',
 	'tasks:write': 'Criar/editar tarefas',
-	'executions:write': 'Iniciar/pausar/finalizar execução'
+	'executions:write': 'Iniciar/pausar/finalizar execução',
+	'recurrences:read': 'Ler recorrências',
+	'recurrences:write': 'Criar/editar/excluir recorrências'
 };
 
 export const DEFAULT_MCP_SCOPES: McpScope[] = [
 	'projects:read',
 	'tasks:read',
 	'tasks:write',
-	'executions:write'
+	'executions:write',
+	'recurrences:read',
+	'recurrences:write'
 ];
 
 export function isMcpScope(value: string): value is McpScope {
