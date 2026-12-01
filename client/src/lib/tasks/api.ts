@@ -2,6 +2,7 @@
 import { toast } from 'svelte-sonner';
 import { celebration } from './celebration.svelte';
 import type { TaskStatus } from './constants';
+import { bumpTaskList } from './list-sync.svelte';
 
 async function patchTask(taskId: string, fields: Record<string, unknown>) {
 	const res = await fetch(`/api/tasks/${taskId}`, {
@@ -10,6 +11,7 @@ async function patchTask(taskId: string, fields: Record<string, unknown>) {
 		body: JSON.stringify(fields)
 	});
 	await invalidateAll();
+	bumpTaskList();
 
 	if (!res.ok) {
 		const data = await res.json().catch(() => ({}));
@@ -35,6 +37,7 @@ export async function setTaskOwner(taskId: string, ownerId: string | null) {
 export async function removeTask(taskId: string) {
 	const res = await fetch(`/api/tasks/${taskId}`, { method: 'DELETE' });
 	await invalidateAll();
+	bumpTaskList();
 
 	if (!res.ok) {
 		toast.error('Não foi possível excluir a tarefa.');
@@ -107,6 +110,7 @@ export async function createTask(values: CreateTaskValues) {
 		})
 	});
 	await invalidateAll();
+	bumpTaskList();
 
 	if (!res.ok) {
 		const data = await res.json().catch(() => ({}));

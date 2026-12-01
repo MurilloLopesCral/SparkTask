@@ -10,9 +10,7 @@
 	import * as Popover from '$lib/components/ui/popover/index.js';
 	import * as Tooltip from '$lib/components/ui/tooltip/index.js';
 	import * as Empty from '$lib/components/ui/empty/index.js';
-	import { Button } from '$lib/components/ui/button/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
-	import { Toggle } from '$lib/components/ui/toggle/index.js';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
 		Add01Icon,
@@ -26,10 +24,25 @@
 	import TaskKanban from '$lib/components/tasks/task-kanban.svelte';
 	import TaskList from '$lib/components/tasks/task-list.svelte';
 	import TaskDetailsDialog from '$lib/components/tasks/task-details-dialog.svelte';
-	import { TASK_STATUSES, TASK_PRIORITIES, TASK_TYPES } from '$lib/tasks/constants';
-	import { toDateKey } from '$lib/tasks/format';
+	import {
+		TASK_STATUSES,
+		TASK_PRIORITIES,
+		TASK_TYPES,
+		type TaskStatus
+	} from '$lib/tasks/constants';
 	import { pauseAllTaskExecutions } from '$lib/tasks/execution-api';
+	import {
+		fetchTaskPage,
+		appendTaskPage,
+		prependTaskPage,
+		KANBAN_PAGE_SIZE,
+		TABLE_PAGE_SIZE,
+		type TaskListCounts,
+		type TaskListQuery
+	} from '$lib/tasks/list-api';
+	import { bumpTaskList, taskListEpoch } from '$lib/tasks/list-sync.svelte';
 	import { IsMobile } from '$lib/hooks/is-mobile.svelte.js';
+	import type { VisibleTask } from '$lib/server/tasks';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -80,6 +93,7 @@
 		refreshing = true;
 		try {
 			await invalidateAll();
+			bumpTaskList();
 			toast.success('Tabela atualizada com sucesso.');
 		} finally {
 			refreshing = false;
@@ -104,7 +118,7 @@
 
 		const tick = () => {
 			if (document.visibilityState !== 'visible') return;
-			void invalidateAll();
+			bumpTaskList();
 		};
 
 		const start = () => {
@@ -218,39 +232,155 @@
 		].filter(Boolean).length
 	);
 
-	const filteredTasks = $derived(
-		data.tasks.filter((t) => {
-			if (mineOnly && t.ownerId !== data.user.id) return false;
-			if (projectFilter !== 'all' && t.projectId !== projectFilter) return false;
-			if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
-			if (typeFilter !== 'all' && t.type !== typeFilter) return false;
-			if (ownerFilter === 'unassigned' && t.ownerId) return false;
-			if (ownerFilter !== 'all' && ownerFilter !== 'unassigned' && t.ownerId !== ownerFilter)
-				return false;
-			if (creatorFilter !== 'all' && t.createdBy !== creatorFilter) return false;
-			if (
-				(isMobile.current || view === 'table') &&
-				statusFilter !== 'all' &&
-				t.status !== statusFilter
-			)
-				return false;
-			if (dueFrom && (!t.dueDate || t.dueDate < dueFrom)) return false;
-			if (dueTo && (!t.dueDate || t.dueDate > dueTo)) return false;
-			if (finishedFrom || finishedTo) {
-				const finishedDay = toDateKey(t.finishedAt);
-				if (!finishedDay) return false;
-				if (finishedFrom && finishedDay < finishedFrom) return false;
-				if (finishedTo && finishedDay > finishedTo) return false;
-			}
-			if (searchFilter) {
-				const needle = searchFilter.toLocaleLowerCase('pt-BR');
-				const title = t.title.toLocaleLowerCase('pt-BR');
-				const description = (t.description ?? '').toLocaleLowerCase('pt-BR');
-				if (!title.includes(needle) && !description.includes(needle)) return false;
-			}
-			return true;
+	let listed = $state<VisibleTask[]>([]);
+	let tableCursor = $state<string | null>(null);
+	let tableHasMore = $state(false);
+	let kanbanCursors = $state<Partial<Record<TaskStatus, string | null>>>({});
+	let kanbanHasMore = $state<Partial<Record<TaskStatus, boolean>>>({});
+	let counts = $state<TaskListCounts | undefined>();
+	let listLoading = $state(true);
+	let loadingMore = $state(false);
+	let loadingMoreStatus = $state<TaskStatus | null>(null);
+	let listError = $state<string | null>(null);
+
+	const isBoard = $derived(!isMobile.current && view === 'kanban');
+
+	function baseQuery(): TaskListQuery {
+		return {
+			projectId: projectFilter === 'all' ? undefined : projectFilter,
+			ownerId: mineOnly
+				? data.user.id
+				: ownerFilter === 'all'
+					? undefined
+					: ownerFilter,
+			creatorId: creatorFilter === 'all' ? undefined : creatorFilter,
+			search: searchFilter || undefined,
+			dueAfter: dueFrom || undefined,
+			dueBefore: dueTo || undefined,
+			finishedFrom: finishedFrom || undefined,
+			finishedTo: finishedTo || undefined,
+			priority: priorityFilter,
+			type: typeFilter,
+			status:
+				!isBoard && statusFilter !== 'all' ? [statusFilter as TaskStatus] : undefined
+		};
+	}
+
+	const filterKey = $derived(
+		JSON.stringify({
+			...baseQuery(),
+			board: isBoard
 		})
 	);
+	let appliedFilterKey = '';
+
+	$effect(() => {
+		if (!browser) return;
+		const key = filterKey;
+		taskListEpoch();
+		const ac = new AbortController();
+		let cancelled = false;
+		const reset = key !== appliedFilterKey;
+		appliedFilterKey = key;
+
+		void (async () => {
+			if (reset) {
+				listLoading = true;
+				listed = [];
+			}
+			listError = null;
+			try {
+				if (isBoard) {
+					const query = baseQuery();
+					const pages = await Promise.all(
+						TASK_STATUSES.map((column, index) =>
+							fetchTaskPage(
+								{
+									...query,
+									status: [column.value],
+									limit: KANBAN_PAGE_SIZE,
+									counts: index === 0
+								},
+								ac.signal
+							)
+						)
+					);
+					if (cancelled) return;
+					const incoming = pages.flatMap((page) => page.tasks);
+					listed = reset ? incoming : prependTaskPage(listed, incoming);
+					const nextCursors: Partial<Record<TaskStatus, string | null>> = {};
+					const nextHasMore: Partial<Record<TaskStatus, boolean>> = {};
+					TASK_STATUSES.forEach((column, index) => {
+						nextCursors[column.value] = pages[index].nextCursor;
+						nextHasMore[column.value] = Boolean(pages[index].nextCursor);
+					});
+					kanbanCursors = nextCursors;
+					kanbanHasMore = nextHasMore;
+					if (pages[0].counts) counts = pages[0].counts;
+				} else {
+					const page = await fetchTaskPage(
+						{ ...baseQuery(), limit: TABLE_PAGE_SIZE, counts: true },
+						ac.signal
+					);
+					if (cancelled) return;
+					listed = reset ? page.tasks : prependTaskPage(listed, page.tasks);
+					tableCursor = page.nextCursor;
+					tableHasMore = Boolean(page.nextCursor);
+					if (page.counts) counts = page.counts;
+				}
+			} catch (err) {
+				if (cancelled || ac.signal.aborted) return;
+				listError = err instanceof Error ? err.message : 'Falha ao carregar tarefas.';
+			} finally {
+				if (!cancelled) listLoading = false;
+			}
+		})();
+
+		return () => {
+			cancelled = true;
+			ac.abort();
+		};
+	});
+
+	async function loadMoreTable() {
+		if (loadingMore || !tableHasMore || !tableCursor) return;
+		loadingMore = true;
+		try {
+			const page = await fetchTaskPage({
+				...baseQuery(),
+				cursor: tableCursor,
+				limit: TABLE_PAGE_SIZE
+			});
+			listed = appendTaskPage(listed, page.tasks);
+			tableCursor = page.nextCursor;
+			tableHasMore = Boolean(page.nextCursor);
+		} catch {
+			toast.error('Não foi possível carregar mais tarefas.');
+		} finally {
+			loadingMore = false;
+		}
+	}
+
+	async function loadMoreStatus(status: TaskStatus) {
+		if (loadingMoreStatus || !kanbanHasMore[status] || listLoading) return;
+		loadingMoreStatus = status;
+		try {
+			const page = await fetchTaskPage({
+				...baseQuery(),
+				status: [status],
+				cursor: kanbanCursors[status],
+				limit: KANBAN_PAGE_SIZE
+			});
+			listed = appendTaskPage(listed, page.tasks);
+			kanbanCursors = { ...kanbanCursors, [status]: page.nextCursor };
+			kanbanHasMore = { ...kanbanHasMore, [status]: Boolean(page.nextCursor) };
+		} catch {
+			toast.error('Não foi possível carregar mais tarefas.');
+		} finally {
+			loadingMoreStatus = null;
+		}
+	}
+
 	const selectedProjectName = $derived(
 		data.projects.find((p) => p.id === projectFilter)?.name ?? 'Todos os projetos'
 	);
@@ -301,26 +431,28 @@
 				</Select.Content>
 			</Select.Root>
 
-			<Toggle
-				variant="outline"
-				class="min-h-11"
-				pressed={mineOnly}
-				onPressedChange={setMineOnly}
+			<button
+				type="button"
+				class="btn-secondary min-h-11 {mineOnly
+					? 'translate-x-px translate-y-px bg-frame text-canvas hover:bg-frame hover:text-canvas'
+					: ''}"
+				aria-pressed={mineOnly}
 				aria-label="Mostrar somente minhas tarefas"
+				onclick={() => setMineOnly(!mineOnly)}
 			>
 				Somente minhas
-			</Toggle>
+			</button>
 
 			<Popover.Root>
 				<Popover.Trigger>
 					{#snippet child({ props })}
-						<Button {...props} variant="outline">
+						<button {...props} type="button" class="btn-secondary min-h-11">
 							<HugeiconsIcon icon={FilterIcon} strokeWidth={2} />
 							Filtros
 							{#if activeFilterCount > 0}
 								<Badge variant="secondary" class="ml-xxs">{activeFilterCount}</Badge>
 							{/if}
-						</Button>
+						</button>
 					{/snippet}
 				</Popover.Trigger>
 				<Popover.Content
@@ -520,17 +652,16 @@
 			<Tooltip.Root>
 				<Tooltip.Trigger>
 					{#snippet child({ props })}
-						<Button
+						<button
 							{...props}
-							variant="outline"
-							size="icon"
-							class="min-h-11 min-w-11"
+							type="button"
+							class="btn-secondary size-11 min-h-11 min-w-11 p-0"
 							disabled={pausingAll}
 							onclick={handlePauseAll}
 						>
 							<HugeiconsIcon icon={PauseIcon} strokeWidth={2} />
 							<span class="sr-only">Pausar todas as execuções</span>
-						</Button>
+						</button>
 					{/snippet}
 				</Tooltip.Trigger>
 				<Tooltip.Content>Pausar todas as execuções</Tooltip.Content>
@@ -539,11 +670,10 @@
 			<Tooltip.Root>
 				<Tooltip.Trigger>
 					{#snippet child({ props })}
-						<Button
+						<button
 							{...props}
-							variant="outline"
-							size="icon"
-							class="min-h-11 min-w-11"
+							type="button"
+							class="btn-secondary size-11 min-h-11 min-w-11 p-0"
 							disabled={refreshing}
 							onclick={handleRefresh}
 						>
@@ -553,7 +683,7 @@
 								class={refreshing ? 'animate-spin' : ''}
 							/>
 							<span class="sr-only">Atualizar tarefas</span>
-						</Button>
+						</button>
 					{/snippet}
 				</Tooltip.Trigger>
 				<Tooltip.Content>Atualizar tarefas</Tooltip.Content>
@@ -569,58 +699,82 @@
 			</div>
 
 			{#if data.projects.length > 0}
-				<Button onclick={() => (createOpen = true)}>
+				<button type="button" class="btn-primary min-h-11" onclick={() => (createOpen = true)}>
 					<HugeiconsIcon icon={Add01Icon} strokeWidth={2} />
 					Criar tarefa
-				</Button>
+				</button>
 			{/if}
 		</div>
 	</div>
 
-	{#if data.tasks.length === 0}
+	{#if listLoading && listed.length === 0}
+		<div class="flex flex-col gap-sm" aria-busy="true">
+			{#each [0, 1, 2, 3, 4] as row (row)}
+				<div class="h-16 animate-pulse border border-frame bg-muted/40"></div>
+			{/each}
+		</div>
+	{:else if listError && listed.length === 0}
 		<Empty.Root>
 			<Empty.Header>
-				<Empty.Title>Nenhuma tarefa ainda</Empty.Title>
-				<Empty.Description>As tarefas dos seus grupos vão aparecer aqui.</Empty.Description>
+				<Empty.Title>Não foi possível carregar</Empty.Title>
+				<Empty.Description>{listError}</Empty.Description>
+			</Empty.Header>
+		</Empty.Root>
+	{:else if listed.length === 0}
+		<Empty.Root>
+			<Empty.Header>
+				<Empty.Title>
+					{activeFilterCount > 0 || searchFilter || mineOnly || projectFilter !== 'all'
+						? 'Nenhuma tarefa encontrada'
+						: 'Nenhuma tarefa ainda'}
+				</Empty.Title>
+				<Empty.Description>
+					{activeFilterCount > 0 || searchFilter || mineOnly || projectFilter !== 'all'
+						? 'Ajuste os filtros para ver outras tarefas.'
+						: 'As tarefas dos seus grupos vão aparecer aqui.'}
+				</Empty.Description>
 			</Empty.Header>
 			<Empty.Content>
-				{#if data.projects.length > 0}
-					<Button onclick={() => (createOpen = true)}>
+				{#if data.projects.length > 0 && !(activeFilterCount > 0 || searchFilter || mineOnly || projectFilter !== 'all')}
+					<button type="button" class="btn-primary min-h-11" onclick={() => (createOpen = true)}>
 						<HugeiconsIcon icon={Add01Icon} strokeWidth={2} />
 						Criar tarefa
-					</Button>
+					</button>
 				{/if}
 			</Empty.Content>
 		</Empty.Root>
-	{:else if filteredTasks.length === 0}
-		<Empty.Root>
-			<Empty.Header>
-				<Empty.Title>Nenhuma tarefa encontrada</Empty.Title>
-				<Empty.Description>Ajuste os filtros para ver outras tarefas.</Empty.Description>
-			</Empty.Header>
-		</Empty.Root>
 	{:else if isMobile.current}
 		<TaskList
-			tasks={filteredTasks}
+			tasks={listed}
 			projects={data.projects}
 			groupMembers={data.groupMembers}
 			fileUploadConfig={data.fileUploadConfig}
+			hasMore={tableHasMore}
+			{loadingMore}
+			onloadmore={loadMoreTable}
 		/>
 	{:else if view === 'kanban'}
 		<div class="min-h-0 flex-1">
 			<TaskKanban
-				tasks={filteredTasks}
+				tasks={listed}
 				projects={data.projects}
 				groupMembers={data.groupMembers}
 				fileUploadConfig={data.fileUploadConfig}
+				statusCounts={counts}
+				hasMoreByStatus={kanbanHasMore}
+				{loadingMoreStatus}
+				onloadmore={loadMoreStatus}
 			/>
 		</div>
 	{:else}
 		<TaskTable
-			tasks={filteredTasks}
+			tasks={listed}
 			projects={data.projects}
 			groupMembers={data.groupMembers}
 			fileUploadConfig={data.fileUploadConfig}
+			hasMore={tableHasMore}
+			{loadingMore}
+			onloadmore={loadMoreTable}
 		/>
 	{/if}
 </div>

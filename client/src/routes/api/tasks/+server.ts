@@ -9,7 +9,9 @@ import {
 import { versionBelongsToProject } from '$lib/server/projects';
 import {
 	createTask,
-	getVisibleTasks,
+	countVisibleTasksByStatus,
+	listVisibleTasks,
+	TASK_LIST_MAX_LIMIT,
 	userCanAccessProject,
 	userIsMemberOfProjectGroup
 } from '$lib/server/tasks';
@@ -27,33 +29,59 @@ const createTaskSchema = z.object({
 	ownerId: z.string().uuid().optional()
 });
 
+const dateParam = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+function taskFiltersFromUrl(params: URLSearchParams) {
+	const ownerId = params.get('ownerId') ?? undefined;
+	const limitRaw = params.get('limit');
+	const limit = limitRaw ? Number(limitRaw) : 30;
+	return {
+		status: params.getAll('status').filter(isEnumValue(taskStatusEnum.enumValues)),
+		priority: params.getAll('priority').filter(isEnumValue(taskPriorityEnum.enumValues)),
+		type: params.getAll('type').filter(isEnumValue(taskTypeEnum.enumValues)),
+		projectId: params.get('projectId') ?? undefined,
+		ownerId: ownerId === 'unassigned' || ownerId ? ownerId : undefined,
+		creatorId: params.get('creatorId') ?? undefined,
+		search: params.get('search') ?? undefined,
+		dueAfter: params.get('dueAfter') ?? undefined,
+		dueBefore: params.get('dueBefore') ?? undefined,
+		finishedFrom: params.get('finishedFrom') ?? undefined,
+		finishedTo: params.get('finishedTo') ?? undefined,
+		cursor: params.get('cursor') ?? undefined,
+		limit: Number.isFinite(limit) ? Math.min(Math.max(limit, 1), TASK_LIST_MAX_LIMIT) : 30
+	};
+}
+
 /**
- * GET /api/tasks — list tasks visible to the caller.
- * Every query param below is an independent, cumulative filter (AND'd together):
- *   status=in_progress&status=stand_by   (repeatable)
- *   priority=high                        (repeatable)
- *   type=mandatory                       (repeatable)
- *   projectId=<uuid>
- *   ownerId=<uuid>
- *   search=<text>                        (matches title or description, ILIKE)
- *   dueAfter=YYYY-MM-DD / dueBefore=YYYY-MM-DD
+ * GET /api/tasks — página de tarefas visíveis ao caller (cursor + limit).
+ * Filtros AND: status/priority/type (repetíveis), projectId, ownerId, creatorId,
+ * search, dueAfter/dueBefore, finishedFrom/finishedTo, cursor, limit (max 100).
+ * `counts=1` inclui totais por status (ignora status/cursor da query).
  */
 export const GET: RequestHandler = async ({ url, locals }) => {
 	if (!locals.user) error(401, 'Não autenticado.');
 
 	const params = url.searchParams;
-	const tasks = await getVisibleTasks(locals.user.id, {
-		status: params.getAll('status').filter(isEnumValue(taskStatusEnum.enumValues)),
-		priority: params.getAll('priority').filter(isEnumValue(taskPriorityEnum.enumValues)),
-		type: params.getAll('type').filter(isEnumValue(taskTypeEnum.enumValues)),
-		projectId: params.get('projectId') ?? undefined,
-		ownerId: params.get('ownerId') ?? undefined,
-		search: params.get('search') ?? undefined,
-		dueAfter: params.get('dueAfter') ?? undefined,
-		dueBefore: params.get('dueBefore') ?? undefined
-	});
+	for (const key of ['dueAfter', 'dueBefore', 'finishedFrom', 'finishedTo'] as const) {
+		const value = params.get(key);
+		if (value && !dateParam.safeParse(value).success) {
+			return json({ message: `${key} inválido.` }, { status: 400 });
+		}
+	}
 
-	return json({ tasks });
+	const filters = taskFiltersFromUrl(params);
+	const [page, counts] = await Promise.all([
+		listVisibleTasks(locals.user.id, filters),
+		params.get('counts') === '1'
+			? countVisibleTasksByStatus(locals.user.id, filters)
+			: Promise.resolve(undefined)
+	]);
+
+	return json({
+		tasks: page.tasks,
+		nextCursor: page.nextCursor,
+		...(counts ? { counts } : {})
+	});
 };
 
 export const POST: RequestHandler = async ({ request, locals }) => {

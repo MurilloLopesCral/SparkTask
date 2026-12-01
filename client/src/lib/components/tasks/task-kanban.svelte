@@ -2,6 +2,7 @@
 	import { SvelteMap } from 'svelte/reactivity';
 	import * as ScrollArea from '$lib/components/ui/scroll-area/index.js';
 	import TaskCard from './task-card.svelte';
+	import LoadMoreSentinel from './load-more-sentinel.svelte';
 	import { TASK_STATUSES, type TaskStatus } from '$lib/tasks/constants';
 	import { setTaskStatus } from '$lib/tasks/api';
 	import type { FileUploadConfig } from '$lib/tasks/files-api';
@@ -12,12 +13,20 @@
 		tasks,
 		projects,
 		groupMembers,
-		fileUploadConfig
+		fileUploadConfig,
+		statusCounts = undefined,
+		hasMoreByStatus = undefined,
+		loadingMoreStatus = null,
+		onloadmore
 	}: {
 		tasks: VisibleTask[];
 		projects: TaskProjectOption[];
 		groupMembers: { groupId: string; id: string; name: string | null; email: string }[];
 		fileUploadConfig: FileUploadConfig;
+		statusCounts?: Partial<Record<TaskStatus, number>>;
+		hasMoreByStatus?: Partial<Record<TaskStatus, boolean>>;
+		loadingMoreStatus?: TaskStatus | null;
+		onloadmore?: (status: TaskStatus) => void;
 	} = $props();
 
 	let draggedTaskId = $state<string | null>(null);
@@ -92,7 +101,9 @@
 		>
 			<div class="flex shrink-0 items-center justify-between border-b border-frame pb-xs">
 				<span class="font-sans text-ui-label uppercase">{column.label}</span>
-				<span class="font-serif text-caption text-muted-foreground">{columnTasks.length}</span>
+				<span class="font-serif text-caption text-muted-foreground">
+					{statusCounts?.[column.value] ?? columnTasks.length}
+				</span>
 			</div>
 
 			{#if dragOverStatus === column.value}
@@ -118,6 +129,14 @@
 
 					{#if columnTasks.length === 0 && dragOverStatus !== column.value}
 						<p class="font-serif text-caption text-muted-foreground">Nenhuma tarefa.</p>
+					{/if}
+
+					{#if onloadmore}
+						<LoadMoreSentinel
+							disabled={!hasMoreByStatus?.[column.value]}
+							loading={loadingMoreStatus === column.value}
+							onvisible={() => onloadmore(column.value)}
+						/>
 					{/if}
 				</div>
 			</ScrollArea.Root>

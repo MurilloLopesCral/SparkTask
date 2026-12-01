@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import {
 	boolean,
 	date,
+	index,
 	integer,
 	jsonb,
 	pgEnum,
@@ -358,7 +359,10 @@ export const task = pgTable('task', {
 	plexusGanttItemId: integer('plexus_gantt_item_id'),
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
-});
+}, (t) => [
+	index('task_project_created_idx').on(t.projectId, t.createdAt),
+	index('task_status_created_idx').on(t.status, t.createdAt)
+]);
 
 export const file = pgTable('file', {
 	id: uuid('id').defaultRandom().primaryKey(),
@@ -376,7 +380,7 @@ export const file = pgTable('file', {
 		.references(() => user.id, { onDelete: 'restrict' }),
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
-});
+}, (t) => [index('file_task_id_idx').on(t.taskId)]);
 
 /** Timed work intervals on a task — open rows have `endedAt` null. */
 export const taskExecution = pgTable('task_execution', {

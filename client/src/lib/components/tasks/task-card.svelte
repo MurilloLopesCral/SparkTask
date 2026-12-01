@@ -2,11 +2,12 @@
 	import { Card } from '$lib/components/ui/card/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
-	import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
+	import * as ContextMenu from '$lib/components/ui/context-menu/index.js';
+	import * as Tooltip from '$lib/components/ui/tooltip/index.js';
+	import { mergeProps } from 'bits-ui';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import MarkdownDescription from './markdown-description.svelte';
 	import {
-		MoreVerticalIcon,
 		Delete02Icon,
 		Edit02Icon,
 		CheckmarkCircle02Icon,
@@ -15,6 +16,7 @@
 		PlayIcon,
 		PauseIcon
 	} from '@hugeicons/core-free-icons';
+	import { cn } from '$lib/utils.js';
 	import StatusBadge from './status-badge.svelte';
 	import KindBadge from './kind-badge.svelte';
 	import TaskDetailsDialog from './task-details-dialog.svelte';
@@ -58,18 +60,12 @@
 	const dueDate = $derived(formatDate(task.dueDate));
 	const dueDateClass = $derived(dueDateStatusClass(task.dueDate));
 	const finishedDate = $derived(formatDate(task.finishedAt));
-	const dateLabel = $derived(
-		task.status === 'done' ? finishedDate : dueDate
-	);
-	const dateClass = $derived(
-		task.status === 'done' ? 'text-tint-sage' : dueDateClass
-	);
+	const dateLabel = $derived(task.status === 'done' ? finishedDate : dueDate);
+	const dateClass = $derived(task.status === 'done' ? 'text-tint-sage' : dueDateClass);
 	const canExecute = $derived(task.status !== 'done' && task.status !== 'cancelled');
 	const activeExecution = $derived(task.executions[0] ?? null);
 	const isRunning = $derived(Boolean(activeExecution));
-	const ownerMembers = $derived(
-		groupMembers.filter((m) => m.groupId === task.project.groupId)
-	);
+	const ownerMembers = $derived(groupMembers.filter((m) => m.groupId === task.project.groupId));
 
 	function openDetails() {
 		startEditing = false;
@@ -95,185 +91,199 @@
 </script>
 
 <div class="relative">
-	<Card
-		draggable={draggable}
-		ondragstart={draggable ? () => ondragstart?.(task.id) : undefined}
-		ondragend={draggable ? () => ondragend?.() : undefined}
-		onclick={openDetails}
-		class="task-card group/task-card gap-sm p-md {draggable
-			? 'cursor-grab transition-[transform,box-shadow] duration-150 hover:z-10 hover:scale-[1.02] hover:shadow-[4px_4px_0_var(--frame)] active:cursor-grabbing active:scale-100 active:shadow-none'
-			: 'cursor-pointer'}"
-	>
-		<div class="flex items-center justify-between gap-sm">
-			<div class="flex min-w-0 items-center gap-xs">
-				{#if task.project.image}
-					<ProjectIcon
-						src={task.project.image}
-						alt=""
-						size="sm"
-					/>
-				{/if}
-				<Badge variant="outline" class="badge-sticker w-fit max-w-full truncate"
-					>{task.project.name}</Badge
-				>
-				{#if task.version}
-					<Badge
-						variant="secondary"
-						class="badge-sticker w-fit max-w-[8rem] truncate"
-						title={task.version.title
-							? `${task.version.label} · ${task.version.title}`
-							: task.version.label}
-					>
-						{task.version.label}
-					</Badge>
-				{/if}
-			</div>
-			<KindBadge kind={task.kind} />
-		</div>
-
-		<div class="flex items-start justify-between gap-sm">
-			<p class="min-w-0 flex-1 font-sans text-h3 uppercase text-pretty">{task.title}</p>
-
-			<div
-				role="presentation"
-				onclick={(e) => e.stopPropagation()}
-				class="opacity-100 transition-opacity md:opacity-0 md:group-focus-within/task-card:opacity-100 md:group-hover/task-card:opacity-100"
-			>
-				<DropdownMenu.Root>
-					<DropdownMenu.Trigger>
-						{#snippet child({ props })}
-							<button
-								type="button"
-								class="grid size-11 place-items-center md:size-6"
-								{...props}
+	<ContextMenu.Root>
+		<Tooltip.Root>
+			<Tooltip.Trigger>
+				{#snippet child({ props: tooltipProps })}
+					<ContextMenu.Trigger>
+						{#snippet child({ props: contextMenuProps })}
+							{@const mergedProps = mergeProps(contextMenuProps, tooltipProps)}
+							<Card
+								{...mergedProps}
+								draggable={draggable}
+								ondragstart={draggable ? () => ondragstart?.(task.id) : undefined}
+								ondragend={draggable ? () => ondragend?.() : undefined}
+								onclick={openDetails}
+								class={cn(
+									'task-card group/task-card gap-sm p-md',
+									draggable
+										? 'cursor-grab transition-[transform,box-shadow] duration-150 hover:z-10 hover:scale-[1.02] hover:shadow-[4px_4px_0_var(--frame)] active:cursor-grabbing active:scale-100 active:shadow-none'
+										: 'cursor-pointer',
+									mergedProps.class as string | undefined
+								)}
 							>
-								<HugeiconsIcon icon={MoreVerticalIcon} strokeWidth={2} />
-								<span class="sr-only">Ações da tarefa</span>
-							</button>
-						{/snippet}
-					</DropdownMenu.Trigger>
-					<DropdownMenu.Content align="end">
-						<DropdownMenu.Item onSelect={openForEditing}>
-							<HugeiconsIcon icon={Edit02Icon} strokeWidth={2} />
-							Editar
-						</DropdownMenu.Item>
-						<DropdownMenu.Sub>
-							<DropdownMenu.SubTrigger>
-								<HugeiconsIcon icon={CheckmarkCircle02Icon} strokeWidth={2} />
-								Mudar status
-							</DropdownMenu.SubTrigger>
-							<DropdownMenu.SubContent>
-								{#each TASK_STATUSES as option (option.value)}
-									<DropdownMenu.Item
-										disabled={option.value === task.status}
-										onSelect={() => setTaskStatus(task.id, option.value)}
+								<div class="flex items-center justify-between gap-sm">
+									<div class="flex min-w-0 items-center gap-xs">
+										{#if task.project.image}
+											<ProjectIcon src={task.project.image} alt="" size="sm" />
+										{/if}
+										<Badge variant="outline" class="badge-sticker w-fit max-w-full truncate"
+											>{task.project.name}</Badge
+										>
+										{#if task.version}
+											<Badge
+												variant="secondary"
+												class="badge-sticker w-fit max-w-[8rem] truncate"
+												title={task.version.title
+													? `${task.version.label} · ${task.version.title}`
+													: task.version.label}
+											>
+												{task.version.label}
+											</Badge>
+										{/if}
+									</div>
+									<KindBadge kind={task.kind} />
+								</div>
+
+								<p class="font-sans text-h3 uppercase text-pretty">{task.title}</p>
+
+								{#if task.description}
+									<div
+										class="task-card-description markdown-body max-h-20 overflow-hidden font-serif text-body-sm text-muted-foreground"
 									>
-										{option.label}
-									</DropdownMenu.Item>
-								{/each}
-							</DropdownMenu.SubContent>
-						</DropdownMenu.Sub>
-						<DropdownMenu.Separator />
-						<DropdownMenu.Item variant="destructive" onSelect={() => removeTask(task.id)}>
-							<HugeiconsIcon icon={Delete02Icon} strokeWidth={2} />
-							Excluir
-						</DropdownMenu.Item>
-					</DropdownMenu.Content>
-				</DropdownMenu.Root>
-			</div>
-		</div>
+										<MarkdownDescription source={task.description} />
+									</div>
+								{/if}
 
-		{#if task.description}
-			<div
-				class="task-card-description markdown-body max-h-20 overflow-hidden font-serif text-body-sm text-muted-foreground"
-			>
-				<MarkdownDescription source={task.description} />
-			</div>
-		{/if}
+								<div class="flex flex-wrap items-center gap-xs">
+									<StatusBadge status={task.status} />
+									<Badge variant="outline" class="badge-sticker"
+										>{TASK_PRIORITY_META[task.priority].label}</Badge
+									>
+									<Badge variant="outline" class="badge-sticker"
+										>{TASK_TYPE_META[task.type].label}</Badge
+									>
+									{#if isRunning}
+										<span
+											class="border border-frame bg-sticker-yellow px-xs py-xxs font-sans text-[10px] font-bold tracking-wide text-ink uppercase"
+										>
+											Em execução
+										</span>
+									{/if}
+								</div>
 
-		<div class="flex flex-wrap items-center gap-xs">
-			<StatusBadge status={task.status} />
-			<Badge variant="outline" class="badge-sticker"
-				>{TASK_PRIORITY_META[task.priority].label}</Badge
-			>
-			<Badge variant="outline" class="badge-sticker">{TASK_TYPE_META[task.type].label}</Badge>
-			{#if isRunning}
-				<span
-					class="border border-frame bg-sticker-yellow px-xs py-xxs font-sans text-[10px] font-bold tracking-wide text-ink uppercase"
-				>
-					Em execução
-				</span>
-			{/if}
-		</div>
+								{#if canExecute}
+									<div
+										role="presentation"
+										onclick={(e) => e.stopPropagation()}
+										class="flex flex-wrap items-center gap-xs border-t border-frame/20 pt-sm"
+									>
+										{#if !isRunning}
+											<Button
+												size="sm"
+												disabled={busyAction !== null}
+												onclick={() => runExecution('start')}
+											>
+												<HugeiconsIcon
+													icon={PlayIcon}
+													strokeWidth={2}
+													data-icon="inline-start"
+												/>
+												{busyAction === 'start' ? 'Iniciando…' : 'Iniciar'}
+											</Button>
+										{:else}
+											<Button
+												size="sm"
+												variant="outline"
+												disabled={busyAction !== null}
+												onclick={() => runExecution('pause')}
+											>
+												<HugeiconsIcon
+													icon={PauseIcon}
+													strokeWidth={2}
+													data-icon="inline-start"
+												/>
+												{busyAction === 'pause' ? 'Pausando…' : 'Pausar'}
+											</Button>
+											<Button
+												size="sm"
+												disabled={busyAction !== null}
+												onclick={() => runExecution('finish')}
+											>
+												<HugeiconsIcon
+													icon={CheckmarkCircle02Icon}
+													strokeWidth={2}
+													data-icon="inline-start"
+												/>
+												{busyAction === 'finish' ? 'Finalizando…' : 'Finalizar'}
+											</Button>
+										{/if}
+									</div>
+								{/if}
 
-		{#if canExecute}
-			<div
-				role="presentation"
-				onclick={(e) => e.stopPropagation()}
-				class="flex flex-wrap items-center gap-xs border-t border-frame/20 pt-sm"
-			>
-				{#if !isRunning}
-					<Button
-						size="sm"
-						disabled={busyAction !== null}
-						onclick={() => runExecution('start')}
-					>
-						<HugeiconsIcon icon={PlayIcon} strokeWidth={2} data-icon="inline-start" />
-						{busyAction === 'start' ? 'Iniciando…' : 'Iniciar'}
-					</Button>
-				{:else}
-					<Button
-						size="sm"
-						variant="outline"
-						disabled={busyAction !== null}
-						onclick={() => runExecution('pause')}
-					>
-						<HugeiconsIcon icon={PauseIcon} strokeWidth={2} data-icon="inline-start" />
-						{busyAction === 'pause' ? 'Pausando…' : 'Pausar'}
-					</Button>
-					<Button
-						size="sm"
-						disabled={busyAction !== null}
-						onclick={() => runExecution('finish')}
-					>
-						<HugeiconsIcon icon={CheckmarkCircle02Icon} strokeWidth={2} data-icon="inline-start" />
-						{busyAction === 'finish' ? 'Finalizando…' : 'Finalizar'}
-					</Button>
-				{/if}
-			</div>
-		{/if}
-
-		<div
-			class="flex items-end justify-between gap-sm font-serif text-caption text-muted-foreground"
-		>
-			<div class="min-w-0 flex-1">
-				<TaskOwnerSelect
-					taskId={task.id}
-					ownerId={task.ownerId}
-					owner={task.owner}
-					members={ownerMembers}
-					compact
-				/>
-			</div>
-			<div class="flex shrink-0 flex-col items-end gap-xxs">
-				{#if task.files.length > 0}
-					<span class="flex items-center gap-xxs">
-						<HugeiconsIcon icon={Attachment01Icon} strokeWidth={2} class="size-3" />
-						{task.files.length}
-					</span>
-				{/if}
-				{#if dateLabel}
-					<span class="flex items-center gap-xxs font-medium {dateClass}">
-						<HugeiconsIcon icon={Calendar03Icon} strokeWidth={2} class="size-3" />
-						<span class="sr-only">
-							{task.status === 'done' ? 'Concluída em' : 'Prazo'}
-						</span>
-						{dateLabel}
-					</span>
-				{/if}
-			</div>
-		</div>
-	</Card>
+								<div
+									class="flex items-end justify-between gap-sm font-serif text-caption text-muted-foreground"
+								>
+									<div class="min-w-0 flex-1">
+										<TaskOwnerSelect
+											taskId={task.id}
+											ownerId={task.ownerId}
+											owner={task.owner}
+											members={ownerMembers}
+											compact
+										/>
+									</div>
+									<div class="flex shrink-0 flex-col items-end gap-xxs">
+										{#if task.files.length > 0}
+											<span class="flex items-center gap-xxs">
+												<HugeiconsIcon
+													icon={Attachment01Icon}
+													strokeWidth={2}
+													class="size-3"
+												/>
+												{task.files.length}
+											</span>
+										{/if}
+										{#if dateLabel}
+											<span class="flex items-center gap-xxs font-medium {dateClass}">
+												<HugeiconsIcon
+													icon={Calendar03Icon}
+													strokeWidth={2}
+													class="size-3"
+												/>
+												<span class="sr-only">
+													{task.status === 'done' ? 'Concluída em' : 'Prazo'}
+												</span>
+												{dateLabel}
+											</span>
+										{/if}
+									</div>
+								</div>
+							</Card>
+						{/snippet}
+					</ContextMenu.Trigger>
+				{/snippet}
+			</Tooltip.Trigger>
+			<Tooltip.Content>Botão direito para opções</Tooltip.Content>
+		</Tooltip.Root>
+		<ContextMenu.Content>
+			<ContextMenu.Item onSelect={openForEditing}>
+				<HugeiconsIcon icon={Edit02Icon} strokeWidth={2} />
+				Editar
+			</ContextMenu.Item>
+			<ContextMenu.Sub>
+				<ContextMenu.SubTrigger>
+					<HugeiconsIcon icon={CheckmarkCircle02Icon} strokeWidth={2} />
+					Mudar status
+				</ContextMenu.SubTrigger>
+				<ContextMenu.SubContent>
+					{#each TASK_STATUSES as option (option.value)}
+						<ContextMenu.Item
+							disabled={option.value === task.status}
+							onSelect={() => setTaskStatus(task.id, option.value)}
+						>
+							{option.label}
+						</ContextMenu.Item>
+					{/each}
+				</ContextMenu.SubContent>
+			</ContextMenu.Sub>
+			<ContextMenu.Separator />
+			<ContextMenu.Item variant="destructive" onSelect={() => removeTask(task.id)}>
+				<HugeiconsIcon icon={Delete02Icon} strokeWidth={2} />
+				Excluir
+			</ContextMenu.Item>
+		</ContextMenu.Content>
+	</ContextMenu.Root>
 	<TaskConfettiBurst taskId={task.id} />
 </div>
 

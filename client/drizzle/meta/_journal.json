@@ -127,6 +127,13 @@
       "when": 1790187600000,
       "tag": "0017_project_version_title",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1790274000000,
+      "tag": "0018_task_list_indexes",
+      "breakpoints": true
     }
   ]
 }

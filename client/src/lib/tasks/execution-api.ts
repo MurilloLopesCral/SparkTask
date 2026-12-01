@@ -1,6 +1,7 @@
 ﻿import { invalidateAll } from '$app/navigation';
 import { toast } from 'svelte-sonner';
 import { celebration } from './celebration.svelte';
+import { bumpTaskList } from './list-sync.svelte';
 
 type ExecutionAction = 'start' | 'pause' | 'finish';
 
@@ -39,6 +40,7 @@ async function postExecution(taskId: string, action: ExecutionAction) {
 	});
 	const data = await res.json().catch(() => ({}));
 	await invalidateAll();
+	bumpTaskList();
 
 	if (!res.ok) {
 		toast.error(data.message ?? 'Não foi possível atualizar a execução.');
@@ -76,6 +78,7 @@ export async function finishTaskExecution(taskId: string) {
 export async function pauseAllTaskExecutions() {
 	const res = await fetch('/api/executions/pause-all', { method: 'POST' });
 	await invalidateAll();
+	bumpTaskList();
 
 	if (!res.ok) {
 		const data = await res.json().catch(() => ({}));

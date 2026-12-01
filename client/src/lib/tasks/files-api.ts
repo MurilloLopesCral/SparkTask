@@ -1,5 +1,6 @@
 ﻿import { invalidateAll } from '$app/navigation';
 import { toast } from 'svelte-sonner';
+import { bumpTaskList } from './list-sync.svelte';
 
 export interface FileUploadConfig {
 	allowedExtensions: string[];
@@ -12,6 +13,7 @@ export async function uploadTaskFile(taskId: string, file: File) {
 
 	const res = await fetch(`/api/tasks/${taskId}/files`, { method: 'POST', body: form });
 	await invalidateAll();
+	bumpTaskList();
 
 	if (!res.ok) {
 		const data = await res.json().catch(() => ({}));
@@ -32,6 +34,7 @@ export function taskFileDownloadUrl(assetUrl: string) {
 export async function removeTaskFile(fileId: string) {
 	const res = await fetch(`/api/files/${fileId}`, { method: 'DELETE' });
 	await invalidateAll();
+	bumpTaskList();
 
 	if (!res.ok) {
 		const data = await res.json().catch(() => ({}));

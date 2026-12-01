@@ -12,6 +12,7 @@
 	} from '@hugeicons/core-free-icons';
 	import { cn } from '$lib/utils.js';
 	import StatusBadge from './status-badge.svelte';
+	import LoadMoreSentinel from './load-more-sentinel.svelte';
 	import TaskDetailsDialog from './task-details-dialog.svelte';
 	import TaskConfettiBurst from './task-confetti-burst.svelte';
 	import ProjectIcon from '$lib/components/projects/project-icon.svelte';
@@ -27,12 +28,18 @@
 		tasks,
 		projects,
 		groupMembers,
-		fileUploadConfig
+		fileUploadConfig,
+		hasMore = false,
+		loadingMore = false,
+		onloadmore
 	}: {
 		tasks: VisibleTask[];
 		projects: TaskProjectOption[];
 		groupMembers: { groupId: string; id: string; name: string | null; email: string }[];
 		fileUploadConfig: FileUploadConfig;
+		hasMore?: boolean;
+		loadingMore?: boolean;
+		onloadmore?: () => void;
 	} = $props();
 
 	// Track the id, not the task object — after a save triggers invalidateAll(),
@@ -166,6 +173,10 @@
 		{/each}
 	</Table.Body>
 </Table.Root>
+
+{#if onloadmore}
+	<LoadMoreSentinel disabled={!hasMore} loading={loadingMore} onvisible={onloadmore} />
+{/if}
 
 {#if dialogTask}
 	<TaskDetailsDialog

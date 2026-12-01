@@ -1,5 +1,5 @@
 import { getAllowedExtensions, getMaxFileSizeBytes } from '$lib/server/cloudinary';
-import { getVisibleGroupMembers, getVisibleProjects, getVisibleTasks } from '$lib/server/tasks';
+import { getVisibleGroupMembers, getVisibleProjects } from '$lib/server/tasks';
 import { pauseUserIfOutsideWorkHours } from '$lib/server/work-schedule';
 import type { PageServerLoad } from './$types';
 
@@ -7,8 +7,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 	// Safety net when Vercel cron is late/fails (Hobby = 1×/day).
 	await pauseUserIfOutsideWorkHours(locals.user!.id);
 
-	const [tasks, projects, groupMembers] = await Promise.all([
-		getVisibleTasks(locals.user!.id),
+	const [projects, groupMembers] = await Promise.all([
 		getVisibleProjects(locals.user!.id),
 		getVisibleGroupMembers(locals.user!.id)
 	]);
@@ -18,5 +17,5 @@ export const load: PageServerLoad = async ({ locals }) => {
 		maxFileSizeBytes: getMaxFileSizeBytes()
 	};
 
-	return { tasks, projects, groupMembers, fileUploadConfig };
+	return { projects, groupMembers, fileUploadConfig };
 };
