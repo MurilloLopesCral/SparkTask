@@ -653,7 +653,7 @@
 						<Button
 							{...props}
 							size="icon"
-							class="min-h-11 min-w-11"
+							class="min-h-11 min-w-11 bg-dell-red text-on-red hover:bg-dell-red/85"
 							disabled={pausingAll}
 							onclick={handlePauseAll}
 						>
@@ -671,7 +671,7 @@
 						<Button
 							{...props}
 							size="icon"
-							class="min-h-11 min-w-11"
+							class="min-h-11 min-w-11 bg-tint-sage text-ink hover:bg-tint-sage/85"
 							disabled={refreshing}
 							onclick={handleRefresh}
 						>
@@ -706,11 +706,52 @@
 	</div>
 
 	{#if listLoading && listed.length === 0}
-		<div class="flex flex-col gap-sm" aria-busy="true">
-			{#each [0, 1, 2, 3, 4] as row (row)}
-				<div class="h-16 animate-pulse border border-frame bg-muted/40"></div>
-			{/each}
-		</div>
+		{#if isBoard}
+			<div class="flex min-h-0 flex-1 gap-lg overflow-x-auto pb-lg" aria-busy="true">
+				{#each TASK_STATUSES as column, colIndex (column.value)}
+					<div class="flex h-full w-72 shrink-0 flex-col gap-sm">
+						<div class="flex shrink-0 items-center justify-between border-b border-frame pb-xs">
+							<span class="h-3 w-24 animate-pulse bg-muted"></span>
+							<span class="h-3 w-5 animate-pulse bg-muted"></span>
+						</div>
+						<div class="flex flex-col gap-sm pr-sm">
+							{#each [0, 1, 2].slice(0, Math.max(1, 3 - (colIndex % 3))) as card (card)}
+								<div
+									class="flex animate-pulse flex-col gap-sm border border-frame bg-canvas p-md"
+								>
+									<div class="flex items-center justify-between gap-sm">
+										<span class="h-5 w-20 bg-muted"></span>
+										<span class="h-5 w-14 bg-muted"></span>
+									</div>
+									<span class="h-4 w-4/5 bg-muted"></span>
+									<span class="h-3 w-full bg-muted/70"></span>
+									<span class="h-3 w-2/3 bg-muted/70"></span>
+									<div class="flex gap-xs pt-xxs">
+										<span class="h-5 w-16 bg-muted"></span>
+										<span class="h-5 w-12 bg-muted"></span>
+									</div>
+									<div class="mt-xxs flex items-center justify-between border-t border-frame/20 pt-sm">
+										<span class="h-6 w-24 bg-muted"></span>
+										<span class="h-3 w-14 bg-muted"></span>
+									</div>
+								</div>
+							{/each}
+						</div>
+					</div>
+				{/each}
+			</div>
+		{:else}
+			<div class="flex flex-col gap-sm" aria-busy="true">
+				{#each [0, 1, 2, 3, 4, 5] as row (row)}
+					<div class="flex h-14 animate-pulse items-center gap-md border border-frame bg-canvas px-md">
+						<span class="h-4 w-2/5 bg-muted"></span>
+						<span class="hidden h-4 w-24 bg-muted sm:block"></span>
+						<span class="ml-auto h-4 w-16 bg-muted"></span>
+						<span class="h-4 w-20 bg-muted"></span>
+					</div>
+				{/each}
+			</div>
+		{/if}
 	{:else if listError && listed.length === 0}
 		<Empty.Root>
 			<Empty.Header>
