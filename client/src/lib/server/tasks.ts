@@ -213,7 +213,8 @@ export async function getVisibleGroupMembers(userId: string) {
 			groupId: groupMember.groupId,
 			id: user.id,
 			name: user.name,
-			email: user.email
+			email: user.email,
+			image: user.image
 		})
 		.from(groupMember)
 		.innerJoin(user, eq(user.id, groupMember.memberId))

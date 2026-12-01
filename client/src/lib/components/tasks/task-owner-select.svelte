@@ -38,18 +38,19 @@
 		value = ownerId ?? '';
 	});
 
-	// Prefer the selected member (optimistic), fall back to the prop while value matches.
+	// Prefer member for name (optimistic), but keep owner.image when members omit it.
 	const displayOwner = $derived.by(() => {
 		if (!value) return null;
 		const member = members.find((m) => m.id === value);
+		const sameAsProp = value === (ownerId ?? '');
 		if (member) {
 			return {
 				name: member.name,
 				email: member.email,
-				image: member.image ?? null
+				image: member.image ?? (sameAsProp ? (owner?.image ?? null) : null)
 			};
 		}
-		if (value === (ownerId ?? '') && owner) return owner;
+		if (sameAsProp && owner) return owner;
 		return { name: null, email: value, image: null };
 	});
 
