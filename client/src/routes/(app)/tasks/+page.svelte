@@ -29,6 +29,7 @@
 		TASK_STATUSES,
 		TASK_PRIORITIES,
 		TASK_TYPES,
+		TASK_KINDS,
 		type TaskStatus
 	} from '$lib/tasks/constants';
 	import { pauseAllTaskExecutions } from '$lib/tasks/execution-api';
@@ -69,6 +70,7 @@
 	let finishedTo = $state(page.url.searchParams.get('finishedTo') ?? '');
 	let priorityFilter = $state(page.url.searchParams.get('priority') ?? 'all');
 	let typeFilter = $state(page.url.searchParams.get('type') ?? 'all');
+	let kindFilter = $state(page.url.searchParams.get('kind') ?? 'all');
 	let ownerFilter = $state(page.url.searchParams.get('owner') ?? 'all');
 	let creatorFilter = $state(page.url.searchParams.get('creator') ?? 'all');
 	let statusFilter = $state(page.url.searchParams.get('status') ?? 'all');
@@ -188,6 +190,7 @@
 		finishedTo = '';
 		priorityFilter = 'all';
 		typeFilter = 'all';
+		kindFilter = 'all';
 		ownerFilter = 'all';
 		creatorFilter = 'all';
 		statusFilter = 'all';
@@ -198,6 +201,7 @@
 			finishedTo: undefined,
 			priority: undefined,
 			type: undefined,
+			kind: undefined,
 			owner: undefined,
 			creator: undefined,
 			status: undefined
@@ -227,6 +231,7 @@
 			finishedTo,
 			priorityFilter !== 'all',
 			typeFilter !== 'all',
+			kindFilter !== 'all',
 			ownerFilter !== 'all',
 			creatorFilter !== 'all',
 			(isMobile.current || view === 'table') && statusFilter !== 'all'
@@ -262,6 +267,7 @@
 			finishedTo: finishedTo || undefined,
 			priority: priorityFilter,
 			type: typeFilter,
+			kind: kindFilter,
 			status:
 				!isBoard && statusFilter !== 'all' ? [statusFilter as TaskStatus] : undefined
 		};
@@ -560,6 +566,30 @@
 							<Select.Content>
 								<Select.Item value="all" label="Todos" />
 								{#each TASK_TYPES as option (option.value)}
+									<Select.Item value={option.value} label={option.label} />
+								{/each}
+							</Select.Content>
+						</Select.Root>
+					</label>
+
+					<label class="flex flex-col gap-xxs">
+						<span class="font-sans text-ui-label uppercase">Natureza</span>
+						<Select.Root
+							type="single"
+							value={kindFilter}
+							onValueChange={(v) => {
+								kindFilter = v;
+								applyFilters({ kind: v });
+							}}
+						>
+							<Select.Trigger class="w-full">
+								{kindFilter === 'all'
+									? 'Todas'
+									: TASK_KINDS.find((k) => k.value === kindFilter)?.label}
+							</Select.Trigger>
+							<Select.Content>
+								<Select.Item value="all" label="Todas" />
+								{#each TASK_KINDS as option (option.value)}
 									<Select.Item value={option.value} label={option.label} />
 								{/each}
 							</Select.Content>

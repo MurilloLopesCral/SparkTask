@@ -17,6 +17,7 @@ export interface TaskFilters {
 	status?: (typeof taskStatusEnum.enumValues)[number][];
 	priority?: (typeof taskPriorityEnum.enumValues)[number][];
 	type?: (typeof taskTypeEnum.enumValues)[number][];
+	kind?: (typeof taskKindEnum.enumValues)[number][];
 	projectId?: string;
 	/** UUID, or `'unassigned'` for tarefas sem responsável. */
 	ownerId?: string;
@@ -78,6 +79,7 @@ function buildTaskFilterConditions(projectIds: string[], filters: TaskFilters): 
 	if (filters.status?.length) conditions.push(inArray(task.status, filters.status));
 	if (filters.priority?.length) conditions.push(inArray(task.priority, filters.priority));
 	if (filters.type?.length) conditions.push(inArray(task.type, filters.type));
+	if (filters.kind?.length) conditions.push(inArray(task.kind, filters.kind));
 	if (filters.search) {
 		const term = `%${escapeIlikePattern(filters.search.trim())}%`;
 		conditions.push(or(ilike(task.title, term), ilike(task.description, term))!);

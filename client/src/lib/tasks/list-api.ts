@@ -18,6 +18,7 @@ export type TaskListQuery = {
 	finishedTo?: string;
 	priority?: string;
 	type?: string;
+	kind?: string;
 	cursor?: string | null;
 	limit?: number;
 	counts?: boolean;
@@ -46,6 +47,7 @@ export function buildTaskListSearchParams(query: TaskListQuery) {
 	append(params, 'finishedTo', query.finishedTo);
 	if (query.priority && query.priority !== 'all') params.set('priority', query.priority);
 	if (query.type && query.type !== 'all') params.set('type', query.type);
+	if (query.kind && query.kind !== 'all') params.append('kind', query.kind);
 	append(params, 'cursor', query.cursor ?? undefined);
 	params.set('limit', String(query.limit ?? TABLE_PAGE_SIZE));
 	if (query.counts) params.set('counts', '1');

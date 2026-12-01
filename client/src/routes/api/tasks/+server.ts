@@ -39,6 +39,7 @@ function taskFiltersFromUrl(params: URLSearchParams) {
 		status: params.getAll('status').filter(isEnumValue(taskStatusEnum.enumValues)),
 		priority: params.getAll('priority').filter(isEnumValue(taskPriorityEnum.enumValues)),
 		type: params.getAll('type').filter(isEnumValue(taskTypeEnum.enumValues)),
+		kind: params.getAll('kind').filter(isEnumValue(taskKindEnum.enumValues)),
 		projectId: params.get('projectId') ?? undefined,
 		ownerId: ownerId === 'unassigned' || ownerId ? ownerId : undefined,
 		creatorId: params.get('creatorId') ?? undefined,
@@ -54,7 +55,7 @@ function taskFiltersFromUrl(params: URLSearchParams) {
 
 /**
  * GET /api/tasks — página de tarefas visíveis ao caller (cursor + limit).
- * Filtros AND: status/priority/type (repetíveis), projectId, ownerId, creatorId,
+ * Filtros AND: status/priority/type/kind (repetíveis), projectId, ownerId, creatorId,
  * search, dueAfter/dueBefore, finishedFrom/finishedTo, cursor, limit (max 100).
  * `counts=1` inclui totais por status (ignora status/cursor da query).
  */
