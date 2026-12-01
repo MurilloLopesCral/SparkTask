@@ -76,9 +76,24 @@ export async function saveTask(taskId: string, values: TaskFormValues) {
 	return ok;
 }
 
-/** Persist only the description (e.g. toggling markdown todos). No success toast. */
+/**
+ * Persist only the description (e.g. toggling markdown todos).
+ * Quiet on purpose: no invalidateAll / bumpTaskList — the dialog keeps the
+ * optimistic text; the 30s poll (or a later edit) catches the list up.
+ */
 export async function saveTaskDescription(taskId: string, description: string) {
-	return patchTask(taskId, { description: description || null });
+	const res = await fetch(`/api/tasks/${taskId}`, {
+		method: 'PATCH',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ description: description || null })
+	});
+
+	if (!res.ok) {
+		const data = await res.json().catch(() => ({}));
+		toast.error(data.message ?? 'Não foi possível atualizar a descrição.');
+		return false;
+	}
+	return true;
 }
 
 export interface CreateTaskValues {

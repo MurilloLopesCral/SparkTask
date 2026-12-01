@@ -36,13 +36,19 @@
 	import {
 		fetchTaskPage,
 		appendTaskPage,
-		prependTaskPage,
+		softRefreshTasks,
+		taskMatchesQuery,
 		KANBAN_PAGE_SIZE,
 		TABLE_PAGE_SIZE,
 		type TaskListCounts,
 		type TaskListQuery
 	} from '$lib/tasks/list-api';
-	import { bumpTaskList, taskListEpoch } from '$lib/tasks/list-sync.svelte';
+	import {
+		bumpTaskList,
+		taskListEpoch,
+		taskListPatches,
+		takeTaskListPatches
+	} from '$lib/tasks/list-sync.svelte';
 	import { IsMobile } from '$lib/hooks/is-mobile.svelte.js';
 	import type { VisibleTask } from '$lib/server/tasks';
 	import type { PageProps } from './$types';
@@ -282,6 +288,23 @@
 	let appliedFilterKey = '';
 
 	$effect(() => {
+		const pending = taskListPatches();
+		if (pending.length === 0) return;
+		const applied = takeTaskListPatches();
+		let next = listed;
+		for (const patch of applied) {
+			if (patch.type === 'remove') {
+				next = next.filter((task) => task.id !== patch.id);
+			} else {
+				next = next.map((task) =>
+					task.id === patch.id ? ({ ...task, ...patch.fields } as typeof task) : task
+				);
+			}
+		}
+		listed = next.filter((task) => taskMatchesQuery(task, baseQuery()));
+	});
+
+	$effect(() => {
 		if (!browser) return;
 		const key = filterKey;
 		taskListEpoch();
@@ -297,8 +320,8 @@
 			}
 			listError = null;
 			try {
+				const query = baseQuery();
 				if (isBoard) {
-					const query = baseQuery();
 					const pages = await Promise.all(
 						TASK_STATUSES.map((column, index) =>
 							fetchTaskPage(
@@ -314,7 +337,9 @@
 					);
 					if (cancelled) return;
 					const incoming = pages.flatMap((page) => page.tasks);
-					listed = reset ? incoming : prependTaskPage(listed, incoming);
+					listed = (reset ? incoming : softRefreshTasks(listed, incoming)).filter((task) =>
+						taskMatchesQuery(task, query)
+					);
 					const nextCursors: Partial<Record<TaskStatus, string | null>> = {};
 					const nextHasMore: Partial<Record<TaskStatus, boolean>> = {};
 					TASK_STATUSES.forEach((column, index) => {
@@ -326,11 +351,13 @@
 					if (pages[0].counts) counts = pages[0].counts;
 				} else {
 					const page = await fetchTaskPage(
-						{ ...baseQuery(), limit: TABLE_PAGE_SIZE, counts: true },
+						{ ...query, limit: TABLE_PAGE_SIZE, counts: true },
 						ac.signal
 					);
 					if (cancelled) return;
-					listed = reset ? page.tasks : prependTaskPage(listed, page.tasks);
+					listed = (reset ? page.tasks : softRefreshTasks(listed, page.tasks)).filter((task) =>
+						taskMatchesQuery(task, query)
+					);
 					tableCursor = page.nextCursor;
 					tableHasMore = Boolean(page.nextCursor);
 					if (page.counts) counts = page.counts;

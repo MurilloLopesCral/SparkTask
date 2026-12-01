@@ -74,11 +74,43 @@ export async function fetchTaskPage(
 	};
 }
 
-/** Poll/refresh: incoming is the newest page — update matches and keep older rows below. */
-export function prependTaskPage(current: VisibleTask[], incoming: VisibleTask[]) {
+/**
+ * Soft refresh after bump/poll: refresh rows that came back, keep scrolled rows,
+ * prepend brand-new tasks. Unlike a naive prepend, matching ids get the new payload
+ * (owner/status/description) instead of staying stale under the first page.
+ */
+export function softRefreshTasks(current: VisibleTask[], incoming: VisibleTask[]) {
 	if (incoming.length === 0) return current;
-	const incomingIds = new Set(incoming.map((task) => task.id));
-	return [...incoming, ...current.filter((task) => !incomingIds.has(task.id))];
+	const byId = new Map(incoming.map((task) => [task.id, task]));
+	const currentIds = new Set(current.map((task) => task.id));
+	const updated = current.map((task) => byId.get(task.id) ?? task);
+	const fresh = incoming.filter((task) => !currentIds.has(task.id));
+	return [...fresh, ...updated];
+}
+
+/** Drop rows that no longer match the active server filters (e.g. "Somente minhas"). */
+export function taskMatchesQuery(task: VisibleTask, query: TaskListQuery) {
+	if (query.projectId && task.projectId !== query.projectId) return false;
+	if (query.ownerId === 'unassigned') {
+		if (task.ownerId) return false;
+	} else if (query.ownerId && task.ownerId !== query.ownerId) {
+		return false;
+	}
+	if (query.creatorId && task.createdBy !== query.creatorId) return false;
+	if (query.priority && query.priority !== 'all' && task.priority !== query.priority) {
+		return false;
+	}
+	if (query.type && query.type !== 'all' && task.type !== query.type) return false;
+	if (query.kind && query.kind !== 'all' && task.kind !== query.kind) return false;
+	if (query.status?.length && !query.status.includes(task.status as TaskStatus)) return false;
+	if (query.dueAfter && (!task.dueDate || task.dueDate < query.dueAfter)) return false;
+	if (query.dueBefore && (!task.dueDate || task.dueDate > query.dueBefore)) return false;
+	if (query.search) {
+		const needle = query.search.toLocaleLowerCase('pt-BR');
+		const hay = `${task.title}\n${task.description ?? ''}`.toLocaleLowerCase('pt-BR');
+		if (!hay.includes(needle)) return false;
+	}
+	return true;
 }
 
 /** Infinite scroll: append older rows, skip ids already on screen. */

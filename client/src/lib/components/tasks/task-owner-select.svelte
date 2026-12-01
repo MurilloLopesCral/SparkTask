@@ -6,6 +6,7 @@
 	import { ArrowDown01Icon } from '@hugeicons/core-free-icons';
 	import { getInitials } from '$lib/users/format';
 	import { setTaskOwner } from '$lib/tasks/api';
+	import { patchTaskList } from '$lib/tasks/list-sync.svelte';
 
 	type Member = {
 		id: string;
@@ -37,8 +38,25 @@
 		value = ownerId ?? '';
 	});
 
-	const ownerName = $derived(owner?.name || owner?.email || 'Sem responsável');
-	const ownerInitials = $derived(owner ? getInitials(owner.name, owner.email) : '—');
+	// Prefer the selected member (optimistic), fall back to the prop while value matches.
+	const displayOwner = $derived.by(() => {
+		if (!value) return null;
+		const member = members.find((m) => m.id === value);
+		if (member) {
+			return {
+				name: member.name,
+				email: member.email,
+				image: member.image ?? null
+			};
+		}
+		if (value === (ownerId ?? '') && owner) return owner;
+		return { name: null, email: value, image: null };
+	});
+
+	const ownerName = $derived(displayOwner?.name || displayOwner?.email || 'Sem responsável');
+	const ownerInitials = $derived(
+		displayOwner ? getInitials(displayOwner.name, displayOwner.email) : '—'
+	);
 
 	async function handleChange(next: string) {
 		const nextId = next || null;
@@ -48,7 +66,27 @@
 		value = next;
 		try {
 			const ok = await setTaskOwner(taskId, nextId);
-			if (!ok) value = ownerId ?? '';
+			if (!ok) {
+				value = ownerId ?? '';
+				return;
+			}
+
+			const member = nextId ? (members.find((m) => m.id === nextId) ?? null) : null;
+			patchTaskList({
+				type: 'update',
+				id: taskId,
+				fields: {
+					ownerId: nextId,
+					owner: member
+						? {
+								id: member.id,
+								name: member.name,
+								email: member.email,
+								image: member.image ?? null
+							}
+						: null
+				}
+			});
 		} finally {
 			saving = false;
 		}
@@ -78,7 +116,7 @@
 		>
 			<span class="flex min-w-0 items-center gap-xxs">
 				<Avatar.Root size="sm" class={compact ? 'size-5' : 'size-6'}>
-					<Avatar.Image src={owner?.image} alt={ownerName} />
+					<Avatar.Image src={displayOwner?.image} alt={ownerName} />
 					<Avatar.Fallback class="text-[10px]">{ownerInitials}</Avatar.Fallback>
 				</Avatar.Root>
 				<span class="min-w-0 truncate font-bold">{ownerName}</span>

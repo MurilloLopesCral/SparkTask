@@ -74,7 +74,8 @@
 	let editing = $state(false);
 	let saving = $state(false);
 	let uploading = $state(false);
-	let togglingTodo = $state(false);
+	let descriptionSaving = $state(false);
+	let descriptionDirty = false;
 	let executionsOpen = $state(false);
 	let copyingImageId = $state<string | null>(null);
 	// Seed once; open/effect below refreshes — avoid poll wiping in-progress edits.
@@ -165,9 +166,11 @@
 		wasOpen = open;
 	});
 
-	// Keep view-mode description in sync with live task data (polls, todo toggles).
+	// Keep view-mode description in sync with live task data (polls).
+	// Skip while a coalesced todo-save is in flight — otherwise a stale prop
+	// would wipe checkboxes the user just flipped.
 	$effect(() => {
-		if (!isCreating && !editing && !togglingTodo) {
+		if (!isCreating && !editing && !descriptionSaving && !descriptionDirty) {
 			viewDescription = task?.description ?? '';
 		}
 	});
@@ -213,20 +216,33 @@
 		editing = false;
 	}
 
-	async function handleToggleTodo(index: number) {
-		if (!task || togglingTodo) return;
+	function handleToggleTodo(index: number) {
+		if (!task) return;
 		const next = toggleMarkdownTaskAt(viewDescription, index);
 		if (next == null) return;
-
-		const previous = viewDescription;
 		viewDescription = next;
-		togglingTodo = true;
-		try {
-			const ok = await saveTaskDescription(task.id, next);
-			if (!ok) viewDescription = previous;
-		} finally {
-			togglingTodo = false;
+		void flushDescriptionSave();
+	}
+
+	/** Apply every click instantly; coalesce PATCHes so rapid toggles don't race. */
+	async function flushDescriptionSave() {
+		if (!task) return;
+		if (descriptionSaving) {
+			descriptionDirty = true;
+			return;
 		}
+
+		descriptionSaving = true;
+		descriptionDirty = false;
+		const snapshot = viewDescription;
+		const ok = await saveTaskDescription(task.id, snapshot);
+		descriptionSaving = false;
+
+		if (!ok && viewDescription === snapshot) {
+			viewDescription = task.description ?? '';
+		}
+
+		if (descriptionDirty) await flushDescriptionSave();
 	}
 
 	async function handleCopyImage(attachment: VisibleTask['files'][number]) {
