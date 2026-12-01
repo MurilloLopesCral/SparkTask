@@ -10,6 +10,7 @@
 	import * as Popover from '$lib/components/ui/popover/index.js';
 	import * as Tooltip from '$lib/components/ui/tooltip/index.js';
 	import * as Empty from '$lib/components/ui/empty/index.js';
+	import { Button } from '$lib/components/ui/button/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
@@ -431,28 +432,25 @@
 				</Select.Content>
 			</Select.Root>
 
-			<button
-				type="button"
-				class="btn-secondary min-h-11 {mineOnly
-					? 'translate-x-px translate-y-px bg-frame text-canvas hover:bg-frame hover:text-canvas'
-					: ''}"
+			<Button
+				class="min-h-11 {mineOnly ? 'translate-y-[3px] shadow-none!' : ''}"
 				aria-pressed={mineOnly}
 				aria-label="Mostrar somente minhas tarefas"
 				onclick={() => setMineOnly(!mineOnly)}
 			>
 				Somente minhas
-			</button>
+			</Button>
 
 			<Popover.Root>
 				<Popover.Trigger>
 					{#snippet child({ props })}
-						<button {...props} type="button" class="btn-secondary min-h-11">
+						<Button {...props} class="min-h-11">
 							<HugeiconsIcon icon={FilterIcon} strokeWidth={2} />
 							Filtros
 							{#if activeFilterCount > 0}
 								<Badge variant="secondary" class="ml-xxs">{activeFilterCount}</Badge>
 							{/if}
-						</button>
+						</Button>
 					{/snippet}
 				</Popover.Trigger>
 				<Popover.Content
@@ -652,16 +650,16 @@
 			<Tooltip.Root>
 				<Tooltip.Trigger>
 					{#snippet child({ props })}
-						<button
+						<Button
 							{...props}
-							type="button"
-							class="btn-secondary size-11 min-h-11 min-w-11 p-0"
+							size="icon"
+							class="min-h-11 min-w-11"
 							disabled={pausingAll}
 							onclick={handlePauseAll}
 						>
 							<HugeiconsIcon icon={PauseIcon} strokeWidth={2} />
 							<span class="sr-only">Pausar todas as execuções</span>
-						</button>
+						</Button>
 					{/snippet}
 				</Tooltip.Trigger>
 				<Tooltip.Content>Pausar todas as execuções</Tooltip.Content>
@@ -670,10 +668,10 @@
 			<Tooltip.Root>
 				<Tooltip.Trigger>
 					{#snippet child({ props })}
-						<button
+						<Button
 							{...props}
-							type="button"
-							class="btn-secondary size-11 min-h-11 min-w-11 p-0"
+							size="icon"
+							class="min-h-11 min-w-11"
 							disabled={refreshing}
 							onclick={handleRefresh}
 						>
@@ -683,7 +681,7 @@
 								class={refreshing ? 'animate-spin' : ''}
 							/>
 							<span class="sr-only">Atualizar tarefas</span>
-						</button>
+						</Button>
 					{/snippet}
 				</Tooltip.Trigger>
 				<Tooltip.Content>Atualizar tarefas</Tooltip.Content>
@@ -699,10 +697,10 @@
 			</div>
 
 			{#if data.projects.length > 0}
-				<button type="button" class="btn-primary min-h-11" onclick={() => (createOpen = true)}>
+				<Button class="min-h-11" onclick={() => (createOpen = true)}>
 					<HugeiconsIcon icon={Add01Icon} strokeWidth={2} />
 					Criar tarefa
-				</button>
+				</Button>
 			{/if}
 		</div>
 	</div>
@@ -736,10 +734,10 @@
 			</Empty.Header>
 			<Empty.Content>
 				{#if data.projects.length > 0 && !(activeFilterCount > 0 || searchFilter || mineOnly || projectFilter !== 'all')}
-					<button type="button" class="btn-primary min-h-11" onclick={() => (createOpen = true)}>
+					<Button class="min-h-11" onclick={() => (createOpen = true)}>
 						<HugeiconsIcon icon={Add01Icon} strokeWidth={2} />
 						Criar tarefa
-					</button>
+					</Button>
 				{/if}
 			</Empty.Content>
 		</Empty.Root>
