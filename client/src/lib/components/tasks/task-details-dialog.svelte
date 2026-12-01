@@ -35,6 +35,7 @@
 	import { getInitials } from '$lib/users/format';
 	import { createTask, saveTask, saveTaskDescription, setTaskStatus } from '$lib/tasks/api';
 	import { handleMarkdownTextareaKeydown, toggleMarkdownTaskAt } from '$lib/tasks/markdown-editor';
+	import { patchTaskList } from '$lib/tasks/list-sync.svelte';
 	import {
 		uploadTaskFile,
 		removeTaskFile,
@@ -75,7 +76,10 @@
 	let saving = $state(false);
 	let uploading = $state(false);
 	let descriptionSaving = $state(false);
-	let descriptionDirty = false;
+	/** Local TODO edits not yet confirmed on the server — blocks poll/list sync. */
+	let descriptionLocalDirty = $state(false);
+	let descriptionSaveTimer: ReturnType<typeof setTimeout> | null = null;
+	const DESCRIPTION_SAVE_DEBOUNCE_MS = 1_500;
 	let executionsOpen = $state(false);
 	let copyingImageId = $state<string | null>(null);
 	// Seed once; open/effect below refreshes — avoid poll wiping in-progress edits.
@@ -153,6 +157,8 @@
 	let wasOpen = false;
 	$effect(() => {
 		if (open && !wasOpen) {
+			clearDescriptionSaveTimer();
+			descriptionLocalDirty = false;
 			if (task) {
 				form = toFormState(task);
 				viewDescription = task.description ?? '';
@@ -163,14 +169,17 @@
 				editing = true;
 			}
 		}
+		if (!open && wasOpen) {
+			// Flush pending TODO clicks before the dialog unmounts its draft.
+			clearDescriptionSaveTimer();
+			if (descriptionLocalDirty) void persistDescription();
+		}
 		wasOpen = open;
 	});
 
-	// Keep view-mode description in sync with live task data (polls).
-	// Skip while a coalesced todo-save is in flight — otherwise a stale prop
-	// would wipe checkboxes the user just flipped.
+	// Sync from list/poll only when we are not holding unsaved local TODO edits.
 	$effect(() => {
-		if (!isCreating && !editing && !descriptionSaving && !descriptionDirty) {
+		if (!isCreating && !editing && !descriptionSaving && !descriptionLocalDirty) {
 			viewDescription = task?.description ?? '';
 		}
 	});
@@ -216,33 +225,62 @@
 		editing = false;
 	}
 
+	function clearDescriptionSaveTimer() {
+		if (descriptionSaveTimer === null) return;
+		clearTimeout(descriptionSaveTimer);
+		descriptionSaveTimer = null;
+	}
+
 	function handleToggleTodo(index: number) {
 		if (!task) return;
 		const next = toggleMarkdownTaskAt(viewDescription, index);
 		if (next == null) return;
 		viewDescription = next;
-		void flushDescriptionSave();
+		descriptionLocalDirty = true;
+		scheduleDescriptionSave();
 	}
 
-	/** Apply every click instantly; coalesce PATCHes so rapid toggles don't race. */
-	async function flushDescriptionSave() {
-		if (!task) return;
-		if (descriptionSaving) {
-			descriptionDirty = true;
+	/** Wait for a quiet window after the last click, then PATCH once. */
+	function scheduleDescriptionSave() {
+		clearDescriptionSaveTimer();
+		descriptionSaveTimer = setTimeout(() => {
+			descriptionSaveTimer = null;
+			void persistDescription();
+		}, DESCRIPTION_SAVE_DEBOUNCE_MS);
+	}
+
+	async function persistDescription() {
+		if (!task || !descriptionLocalDirty || descriptionSaving) return;
+
+		descriptionSaving = true;
+		const snapshot = viewDescription;
+		const taskId = task.id;
+		const ok = await saveTaskDescription(taskId, snapshot);
+		descriptionSaving = false;
+
+		if (!ok) {
+			if (viewDescription === snapshot) {
+				descriptionLocalDirty = false;
+				viewDescription = task.description ?? '';
+			} else {
+				scheduleDescriptionSave();
+			}
 			return;
 		}
 
-		descriptionSaving = true;
-		descriptionDirty = false;
-		const snapshot = viewDescription;
-		const ok = await saveTaskDescription(task.id, snapshot);
-		descriptionSaving = false;
+		// Keep the board/card description in sync without a full list refetch.
+		patchTaskList({
+			type: 'update',
+			id: taskId,
+			fields: { description: snapshot || null }
+		});
 
-		if (!ok && viewDescription === snapshot) {
-			viewDescription = task.description ?? '';
+		if (viewDescription === snapshot) {
+			descriptionLocalDirty = false;
+		} else {
+			// Clicked more while the request was in flight — debounce again.
+			scheduleDescriptionSave();
 		}
-
-		if (descriptionDirty) await flushDescriptionSave();
 	}
 
 	async function handleCopyImage(attachment: VisibleTask['files'][number]) {
