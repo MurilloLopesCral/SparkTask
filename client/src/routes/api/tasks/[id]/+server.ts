@@ -36,6 +36,9 @@ const patchTaskSchema = z
 /** PATCH /api/tasks/:id — partial update, single endpoint for every editable field. */
 export const PATCH: RequestHandler = async ({ params, request, locals }) => {
 	if (!locals.user) error(401, 'Não autenticado.');
+
+	const current = await getTaskProjectAndOwner(params.id);
+	if (!current) error(404, 'Tarefa não encontrada.');
 	if (!(await userCanAccessTask(locals.user.id, params.id)))
 		error(403, 'Sem acesso a esta tarefa.');
 
@@ -46,9 +49,6 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
 	if (Object.keys(parsed.data).length === 0) {
 		return json({ message: 'Nada para atualizar.' }, { status: 400 });
 	}
-
-	const current = await getTaskProjectAndOwner(params.id);
-	if (!current) error(404, 'Tarefa não encontrada.');
 
 	const fields = { ...parsed.data };
 
@@ -99,6 +99,9 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
 
 export const DELETE: RequestHandler = async ({ params, locals }) => {
 	if (!locals.user) error(401, 'Não autenticado.');
+
+	const current = await getTaskProjectAndOwner(params.id);
+	if (!current) error(404, 'Tarefa não encontrada.');
 	if (!(await userCanAccessTask(locals.user.id, params.id)))
 		error(403, 'Sem acesso a esta tarefa.');
 

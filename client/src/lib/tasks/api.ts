@@ -2,7 +2,17 @@
 import { toast } from 'svelte-sonner';
 import { celebration } from './celebration.svelte';
 import type { TaskStatus } from './constants';
-import { bumpTaskList } from './list-sync.svelte';
+import { bumpTaskList, patchTaskList } from './list-sync.svelte';
+
+async function readErrorMessage(res: Response) {
+	const data = await res.json().catch(() => ({}));
+	return (data as { message?: string }).message;
+}
+
+/** Ghost rows (soft-refresh leftovers) look like real tasks but mutations 404/403. */
+function dropGoneTask(taskId: string) {
+	patchTaskList({ type: 'remove', id: taskId });
+}
 
 async function patchTask(taskId: string, fields: Record<string, unknown>) {
 	const res = await fetch(`/api/tasks/${taskId}`, {
@@ -10,21 +20,26 @@ async function patchTask(taskId: string, fields: Record<string, unknown>) {
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(fields)
 	});
-	await invalidateAll();
-	bumpTaskList();
 
 	if (!res.ok) {
-		const data = await res.json().catch(() => ({}));
-		toast.error(data.message ?? 'Não foi possível atualizar a tarefa.');
+		const message = await readErrorMessage(res);
+		toast.error(message ?? 'Não foi possível atualizar a tarefa.');
+		if (res.status === 403 || res.status === 404) dropGoneTask(taskId);
 		return false;
 	}
+
+	await invalidateAll();
+	bumpTaskList();
 	if (fields.status === 'done') celebration.celebrate(taskId);
 	return true;
 }
 
 export async function setTaskStatus(taskId: string, status: TaskStatus) {
 	const ok = await patchTask(taskId, { status });
-	if (ok) toast.success('Status atualizado.');
+	if (ok) {
+		patchTaskList({ type: 'update', id: taskId, fields: { status } });
+		toast.success('Status atualizado.');
+	}
 	return ok;
 }
 
@@ -36,13 +51,17 @@ export async function setTaskOwner(taskId: string, ownerId: string | null) {
 
 export async function removeTask(taskId: string) {
 	const res = await fetch(`/api/tasks/${taskId}`, { method: 'DELETE' });
-	await invalidateAll();
-	bumpTaskList();
 
 	if (!res.ok) {
-		toast.error('Não foi possível excluir a tarefa.');
+		const message = await readErrorMessage(res);
+		toast.error(message ?? 'Não foi possível excluir a tarefa.');
+		if (res.status === 403 || res.status === 404) dropGoneTask(taskId);
 		return;
 	}
+
+	dropGoneTask(taskId);
+	await invalidateAll();
+	bumpTaskList();
 	toast.success('Tarefa excluída.');
 }
 
@@ -89,8 +108,9 @@ export async function saveTaskDescription(taskId: string, description: string) {
 	});
 
 	if (!res.ok) {
-		const data = await res.json().catch(() => ({}));
-		toast.error(data.message ?? 'Não foi possível atualizar a descrição.');
+		const message = await readErrorMessage(res);
+		toast.error(message ?? 'Não foi possível atualizar a descrição.');
+		if (res.status === 403 || res.status === 404) dropGoneTask(taskId);
 		return false;
 	}
 	return true;
@@ -128,8 +148,8 @@ export async function createTask(values: CreateTaskValues) {
 	bumpTaskList();
 
 	if (!res.ok) {
-		const data = await res.json().catch(() => ({}));
-		toast.error(data.message ?? 'Não foi possível criar a tarefa.');
+		const message = await readErrorMessage(res);
+		toast.error(message ?? 'Não foi possível criar a tarefa.');
 	} else {
 		toast.success('Tarefa criada.');
 	}

@@ -74,16 +74,36 @@ export async function fetchTaskPage(
 	};
 }
 
+/** createdAt DESC, id DESC — same order as listVisibleTasks. */
+function isOlderThanWindowTail(task: VisibleTask, tail: VisibleTask) {
+	const taskAt = new Date(task.createdAt).getTime();
+	const tailAt = new Date(tail.createdAt).getTime();
+	if (taskAt !== tailAt) return taskAt < tailAt;
+	return task.id < tail.id;
+}
+
 /**
  * Soft refresh after bump/poll: refresh rows that came back, keep scrolled rows,
- * prepend brand-new tasks. Unlike a naive prepend, matching ids get the new payload
- * (owner/status/description) instead of staying stale under the first page.
+ * prepend brand-new tasks, and drop first-page ghosts (deleted / no longer visible).
  */
-export function softRefreshTasks(current: VisibleTask[], incoming: VisibleTask[]) {
-	if (incoming.length === 0) return current;
+export function softRefreshTasks(
+	current: VisibleTask[],
+	incoming: VisibleTask[],
+	options?: { clearIfEmpty?: boolean }
+) {
+	if (incoming.length === 0) return options?.clearIfEmpty ? [] : current;
+
 	const byId = new Map(incoming.map((task) => [task.id, task]));
 	const currentIds = new Set(current.map((task) => task.id));
-	const updated = current.map((task) => byId.get(task.id) ?? task);
+	const tail = incoming[incoming.length - 1]!;
+
+	const kept = current.filter((task) => {
+		if (byId.has(task.id)) return true;
+		// Past the first-page window (loaded via infinite scroll) — keep.
+		return isOlderThanWindowTail(task, tail);
+	});
+
+	const updated = kept.map((task) => byId.get(task.id) ?? task);
 	const fresh = incoming.filter((task) => !currentIds.has(task.id));
 	return [...fresh, ...updated];
 }

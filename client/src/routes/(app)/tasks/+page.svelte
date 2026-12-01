@@ -336,16 +336,24 @@
 						)
 					);
 					if (cancelled) return;
-					const incoming = pages.flatMap((page) => page.tasks);
-					listed = (reset ? incoming : softRefreshTasks(listed, incoming)).filter((task) =>
-						taskMatchesQuery(task, query)
-					);
 					const nextCursors: Partial<Record<TaskStatus, string | null>> = {};
 					const nextHasMore: Partial<Record<TaskStatus, boolean>> = {};
 					TASK_STATUSES.forEach((column, index) => {
 						nextCursors[column.value] = pages[index].nextCursor;
 						nextHasMore[column.value] = Boolean(pages[index].nextCursor);
 					});
+					// Per-column soft refresh so window-tail pruning matches each status page.
+					listed = (
+						reset
+							? pages.flatMap((page) => page.tasks)
+							: TASK_STATUSES.flatMap((column, index) =>
+									softRefreshTasks(
+										listed.filter((task) => task.status === column.value),
+										pages[index].tasks,
+										{ clearIfEmpty: !pages[index].nextCursor }
+									)
+								)
+					).filter((task) => taskMatchesQuery(task, query));
 					kanbanCursors = nextCursors;
 					kanbanHasMore = nextHasMore;
 					if (pages[0].counts) counts = pages[0].counts;
@@ -355,9 +363,11 @@
 						ac.signal
 					);
 					if (cancelled) return;
-					listed = (reset ? page.tasks : softRefreshTasks(listed, page.tasks)).filter((task) =>
-						taskMatchesQuery(task, query)
-					);
+					listed = (
+						reset
+							? page.tasks
+							: softRefreshTasks(listed, page.tasks, { clearIfEmpty: !page.nextCursor })
+					).filter((task) => taskMatchesQuery(task, query));
 					tableCursor = page.nextCursor;
 					tableHasMore = Boolean(page.nextCursor);
 					if (page.counts) counts = page.counts;
