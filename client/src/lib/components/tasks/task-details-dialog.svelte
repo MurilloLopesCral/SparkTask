@@ -385,7 +385,7 @@
 <AlertDialog.Root bind:open>
 	<AlertDialog.Content
 		interactOutsideBehavior="close"
-		class="max-h-[min(90dvh,100%)] w-[calc(100%-1.5rem)] overflow-y-auto overscroll-contain data-[size=default]:max-w-[calc(100%-1.5rem)] data-[size=default]:sm:max-w-[48rem] sm:w-full"
+		class="max-h-[min(90dvh,100%)] w-[calc(100%-1.5rem)] min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain data-[size=default]:max-w-[calc(100%-1.5rem)] data-[size=default]:sm:max-w-[48rem] sm:w-full"
 		onpaste={handlePaste}
 	>
 		<AlertDialog.Header class="flex w-full flex-row items-start justify-between">

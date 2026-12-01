@@ -386,6 +386,12 @@
 	/* Rendered task-description markdown — shared by the full dialog view and
 	   the truncated card/kanban preview. Plain descendant selectors, not
 	   Svelte's `:global()` — this file is already unscoped global CSS. */
+	.markdown-body {
+		min-width: 0;
+		max-width: 100%;
+		/* URLs / tokens sem espaço — evita overflow-x no dialog e no card. */
+		overflow-wrap: anywhere;
+	}
 	.markdown-body p {
 		margin-bottom: 0.5em;
 	}
@@ -398,6 +404,8 @@
 	.markdown-body a {
 		color: var(--mosaic-link);
 		text-decoration: underline;
+		overflow-wrap: anywhere;
+		word-break: break-all;
 	}
 	.markdown-body ul,
 	.markdown-body ol {
@@ -445,9 +453,12 @@
 		padding: 0 4px;
 		font-family: var(--font-mono, monospace);
 		font-size: 0.9em;
+		overflow-wrap: anywhere;
+		word-break: break-all;
 	}
 	.markdown-body .code-block {
 		position: relative;
+		max-width: 100%;
 		margin-bottom: 0.75em;
 		overflow: hidden;
 		border: 1px solid var(--frame);
@@ -512,6 +523,9 @@
 		font-size: 0.82em;
 		line-height: 1.55;
 		white-space: pre;
+		/* Keep fenced blocks scrollable — don't inherit break-all from inline code. */
+		overflow-wrap: normal;
+		word-break: normal;
 	}
 	/* highlight.js token colors — ink-on-dark, readable without a full theme CSS file */
 	.markdown-body .hljs-comment,
