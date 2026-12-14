@@ -1,4 +1,4 @@
-import Ably from 'ably';
+import { createHttpClient, type PubSubHttpClient, type TokenRequest } from '@ably/pubsub-server';
 import { env } from '$env/dynamic/private';
 
 export type TaskRealtimeEvent =
@@ -16,6 +16,8 @@ export type TaskRealtimeEvent =
 			updatedAt: string;
 	  };
 
+export type { TokenRequest };
+
 export function tasksChannelName(groupId: string) {
 	return `group:${groupId}:tasks`;
 }
@@ -28,18 +30,18 @@ export function realtimeEnabled() {
 	return Boolean(apiKey());
 }
 
-let rest: Ably.Rest | null = null;
+let http: PubSubHttpClient | null = null;
 
-function getRest() {
+function getHttp() {
 	const key = apiKey();
 	if (!key) return null;
-	if (!rest) rest = new Ably.Rest({ key });
-	return rest;
+	if (!http) http = createHttpClient({ key });
+	return http;
 }
 
 /** Fan-out after DB commit. No-op when ABLY_API_KEY is unset. */
 export async function publishTaskEvent(groupId: string, event: TaskRealtimeEvent) {
-	const client = getRest();
+	const client = getHttp();
 	if (!client) return;
 	try {
 		await client.channels.get(tasksChannelName(groupId)).publish('task', event);
@@ -50,7 +52,7 @@ export async function publishTaskEvent(groupId: string, event: TaskRealtimeEvent
 
 /** Short-lived subscribe token for the caller's group channels. */
 export async function createRealtimeTokenRequest(userId: string, groupIds: string[]) {
-	const client = getRest();
+	const client = getHttp();
 	if (!client) return null;
 
 	const capability: Record<string, ['subscribe']> = {};

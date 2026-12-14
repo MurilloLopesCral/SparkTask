@@ -1,4 +1,4 @@
-import Ably from 'ably';
+import { createClient, type PubSubClient, type TokenRequest } from '@ably/pubsub-device';
 import { bumpTaskList, patchTaskList } from './list-sync.svelte';
 import type { VisibleTask } from '$lib/server/tasks';
 
@@ -27,7 +27,7 @@ async function fetchRealtimeToken() {
 	if (!res.ok) throw new Error('Falha ao autenticar realtime.');
 	return (await res.json()) as {
 		enabled: boolean;
-		tokenRequest: Ably.TokenRequest;
+		tokenRequest: TokenRequest;
 		groupIds: string[];
 	};
 }
@@ -48,7 +48,7 @@ function applyEvent(event: TaskRealtimeEvent) {
  */
 export function connectTaskRealtime() {
 	let closed = false;
-	let realtime: Ably.Realtime | null = null;
+	let realtime: PubSubClient | null = null;
 	let sawConnected = false;
 
 	void (async () => {
@@ -61,7 +61,11 @@ export function connectTaskRealtime() {
 		if (closed || !boot?.enabled || !boot.tokenRequest) return;
 
 		const groupIds = boot.groupIds;
-		realtime = new Ably.Realtime({
+		const clientId = boot.tokenRequest.clientId;
+		if (!clientId) return;
+
+		realtime = createClient({
+			clientId,
 			authCallback: (_tokenParams, callback) => {
 				fetchRealtimeToken()
 					.then((data) => {
