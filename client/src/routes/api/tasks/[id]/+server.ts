@@ -83,7 +83,7 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
 		return json({ message: 'Informe a versão ao trocar de projeto.' }, { status: 400 });
 	}
 
-	await updateTaskFields(params.id, fields);
+	await updateTaskFields(params.id, fields, locals.user.id);
 
 	// Terminal / no-execution statuses must close running timers.
 	if (
@@ -105,6 +105,6 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
 	if (!(await userCanAccessTask(locals.user.id, params.id)))
 		error(403, 'Sem acesso a esta tarefa.');
 
-	await deleteTaskById(params.id);
+	await deleteTaskById(params.id, locals.user.id);
 	return json({ success: true });
 };

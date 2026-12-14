@@ -35,7 +35,7 @@ export interface TaskFilters {
 
 export const TASK_LIST_MAX_LIMIT = 100;
 
-async function getVisibleGroupIds(userId: string) {
+export async function getVisibleGroupIds(userId: string) {
 	const memberships = await db
 		.select({ groupId: groupMember.groupId })
 		.from(groupMember)
@@ -299,6 +299,7 @@ export async function createTask(input: CreateTaskInput) {
 	const [created] = await db.insert(task).values(input).returning();
 	const { syncTaskToPlexusGantt } = await import('./plexus/gantt-sync');
 	await syncTaskToPlexusGantt(created.id);
+	await notifyTaskRealtime(created.id, input.createdBy);
 	return created;
 }
 
@@ -315,7 +316,11 @@ export interface TaskUpdateFields {
 	projectVersionId?: string;
 }
 
-export async function updateTaskFields(taskId: string, fields: TaskUpdateFields) {
+export async function updateTaskFields(
+	taskId: string,
+	fields: TaskUpdateFields,
+	actorId?: string
+) {
 	const patch: TaskUpdateFields & {
 		updatedAt: Date;
 		finishedAt?: Date | null;
@@ -336,10 +341,64 @@ export async function updateTaskFields(taskId: string, fields: TaskUpdateFields)
 
 	const { syncTaskToPlexusGantt } = await import('./plexus/gantt-sync');
 	await syncTaskToPlexusGantt(taskId);
+	if (actorId) await notifyTaskRealtime(taskId, actorId);
 }
 
-export async function deleteTaskById(taskId: string) {
+export async function deleteTaskById(taskId: string, actorId?: string) {
+	const meta = await getTaskGroupId(taskId);
 	const { deleteTaskGanttFromPlexus } = await import('./plexus/gantt-sync');
 	await deleteTaskGanttFromPlexus(taskId);
 	await db.delete(task).where(eq(task.id, taskId));
+	if (meta && actorId) {
+		const { publishTaskEvent } = await import('./realtime');
+		await publishTaskEvent(meta.groupId, {
+			type: 'remove',
+			actorId,
+			taskId,
+			updatedAt: new Date().toISOString()
+		});
+	}
+}
+
+async function getTaskGroupId(taskId: string) {
+	const [row] = await db
+		.select({ groupId: project.groupId })
+		.from(task)
+		.innerJoin(project, eq(project.id, task.projectId))
+		.where(eq(task.id, taskId))
+		.limit(1);
+	return row ?? null;
+}
+
+/** Board snapshot for Ably upsert — executions left empty (per-viewer). */
+export async function getTaskRealtimeSnapshot(taskId: string) {
+	const row = await db.query.task.findFirst({
+		where: eq(task.id, taskId),
+		with: {
+			project: { columns: { id: true, name: true, groupId: true, image: true } },
+			version: { columns: { id: true, label: true, title: true, sortOrder: true } },
+			owner: { columns: { id: true, name: true, email: true, image: true } },
+			creator: { columns: { id: true, name: true, email: true, image: true } },
+			files: {
+				columns: { id: true, name: true, size: true, assetUrl: true, resourceType: true },
+				orderBy: (file, { desc: d }) => [d(file.createdAt)]
+			}
+		}
+	});
+	if (!row) return null;
+	return { ...row, executions: [] as VisibleTask['executions'] };
+}
+
+/** Broadcast board snapshot (HTTP, MCP, or execution status side-effects). */
+export async function notifyTaskRealtime(taskId: string, actorId: string) {
+	const snapshot = await getTaskRealtimeSnapshot(taskId);
+	if (!snapshot?.project.groupId) return;
+	const { publishTaskEvent } = await import('./realtime');
+	await publishTaskEvent(snapshot.project.groupId, {
+		type: 'upsert',
+		actorId,
+		taskId,
+		task: snapshot,
+		updatedAt: new Date(snapshot.updatedAt).toISOString()
+	});
 }

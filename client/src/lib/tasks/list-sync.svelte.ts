@@ -8,6 +8,7 @@ let patches = $state<TaskListPatch[]>([]);
 
 export type TaskListPatch =
 	| { type: 'update'; id: string; fields: Partial<VisibleTask> }
+	| { type: 'upsert'; task: VisibleTask }
 	| { type: 'remove'; id: string };
 
 export function taskListEpoch() {

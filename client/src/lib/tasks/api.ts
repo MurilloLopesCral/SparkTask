@@ -35,12 +35,24 @@ async function patchTask(taskId: string, fields: Record<string, unknown>) {
 }
 
 export async function setTaskStatus(taskId: string, status: TaskStatus) {
-	const ok = await patchTask(taskId, { status });
-	if (ok) {
-		patchTaskList({ type: 'update', id: taskId, fields: { status } });
-		toast.success('Status atualizado.');
+	// Patch list only — bump/invalidate races kanban soft-refresh and duplicated cards.
+	const res = await fetch(`/api/tasks/${taskId}`, {
+		method: 'PATCH',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ status })
+	});
+
+	if (!res.ok) {
+		const message = await readErrorMessage(res);
+		toast.error(message ?? 'Não foi possível atualizar a tarefa.');
+		if (res.status === 403 || res.status === 404) dropGoneTask(taskId);
+		return false;
 	}
-	return ok;
+
+	patchTaskList({ type: 'update', id: taskId, fields: { status } });
+	if (status === 'done') celebration.celebrate(taskId);
+	toast.success('Status atualizado.');
+	return true;
 }
 
 export async function setTaskOwner(taskId: string, ownerId: string | null) {
@@ -98,7 +110,7 @@ export async function saveTask(taskId: string, values: TaskFormValues) {
 /**
  * Persist only the description (e.g. toggling markdown todos).
  * Quiet on purpose: no invalidateAll / bumpTaskList — the dialog keeps the
- * optimistic text; the 30s poll (or a later edit) catches the list up.
+ * optimistic text; realtime publish (or poll fallback) catches the list up.
  */
 export async function saveTaskDescription(taskId: string, description: string) {
 	const res = await fetch(`/api/tasks/${taskId}`, {

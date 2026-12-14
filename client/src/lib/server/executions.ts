@@ -75,6 +75,9 @@ export async function startExecution(taskId: string, userId: string) {
 			.where(eq(task.id, taskId));
 	}
 
+	const { notifyTaskRealtime } = await import('./tasks');
+	await notifyTaskRealtime(taskId, userId);
+
 	return { ok: true as const, execution: created };
 }
 
@@ -124,6 +127,9 @@ export async function pauseExecution(taskId: string, userId: string) {
 			.where(eq(task.id, taskId));
 	}
 
+	const { notifyTaskRealtime } = await import('./tasks');
+	await notifyTaskRealtime(taskId, userId);
+
 	return { ok: true as const, execution: closed };
 }
 
@@ -154,6 +160,9 @@ export async function pauseAllOpenExecutionsForUser(userId: string) {
 		.update(task)
 		.set({ status: 'stand_by', updatedAt: endedAt })
 		.where(inArray(task.id, taskIds));
+
+	const { notifyTaskRealtime } = await import('./tasks');
+	await Promise.all(taskIds.map((id) => notifyTaskRealtime(id, userId)));
 
 	return { paused: open.length, taskIds };
 }
@@ -193,6 +202,9 @@ export async function finishExecution(taskId: string, userId: string) {
 			.set({ status: 'pending_validation', updatedAt: new Date() })
 			.where(eq(task.id, taskId));
 	}
+
+	const { notifyTaskRealtime } = await import('./tasks');
+	await notifyTaskRealtime(taskId, userId);
 
 	return {
 		ok: true as const,

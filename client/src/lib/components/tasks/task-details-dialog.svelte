@@ -153,7 +153,7 @@
 	const creatorName = $derived(task?.creator.name || task?.creator.email || '');
 
 	// Seed draft/edit mode only when the dialog opens — not when `task` refreshes
-	// from the 30s poll / invalidateAll (that was wiping in-progress edits).
+	// from realtime/poll / invalidateAll (that was wiping in-progress edits).
 	let wasOpen = false;
 	$effect(() => {
 		if (open && !wasOpen) {
@@ -177,7 +177,7 @@
 		wasOpen = open;
 	});
 
-	// Sync from list/poll only when we are not holding unsaved local TODO edits.
+	// Sync from list/realtime/poll only when we are not holding unsaved local TODO edits.
 	$effect(() => {
 		if (!isCreating && !editing && !descriptionSaving && !descriptionLocalDirty) {
 			viewDescription = task?.description ?? '';

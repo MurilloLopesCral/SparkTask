@@ -37,6 +37,8 @@
 		fetchTaskPage,
 		appendTaskPage,
 		softRefreshTasks,
+		upsertListedTask,
+		dedupeTasksById,
 		taskMatchesQuery,
 		KANBAN_PAGE_SIZE,
 		TABLE_PAGE_SIZE,
@@ -49,6 +51,7 @@
 		taskListPatches,
 		takeTaskListPatches
 	} from '$lib/tasks/list-sync.svelte';
+	import { connectTaskRealtime } from '$lib/tasks/realtime';
 	import { IsMobile } from '$lib/hooks/is-mobile.svelte.js';
 	import type { VisibleTask } from '$lib/server/tasks';
 	import type { PageProps } from './$types';
@@ -58,7 +61,8 @@
 
 	const isMobile = new IsMobile();
 	const VIEW_STORAGE_KEY = 'sparktask:tasks-view';
-	const POLL_INTERVAL_MS = 30_000;
+	/** Fallback when Ably misses an event — push is the primary sync. */
+	const POLL_INTERVAL_MS = 75_000;
 	const SEARCH_DEBOUNCE_MS = 1_000;
 
 	function initialView() {
@@ -119,10 +123,11 @@
 		}
 	}
 
-	// Soft live updates — silent invalidate every 30s while the tab is visible.
+	// Soft live updates — Ably push + silent poll fallback while the tab is visible.
 	$effect(() => {
 		if (!browser) return;
 
+		const stopRealtime = connectTaskRealtime();
 		let timer: ReturnType<typeof setInterval> | undefined;
 
 		const tick = () => {
@@ -150,6 +155,7 @@
 		document.addEventListener('visibilitychange', onVisibility);
 
 		return () => {
+			stopRealtime();
 			stop();
 			document.removeEventListener('visibilitychange', onVisibility);
 		};
@@ -295,13 +301,15 @@
 		for (const patch of applied) {
 			if (patch.type === 'remove') {
 				next = next.filter((task) => task.id !== patch.id);
+			} else if (patch.type === 'upsert') {
+				next = upsertListedTask(next, patch.task);
 			} else {
 				next = next.map((task) =>
 					task.id === patch.id ? ({ ...task, ...patch.fields } as typeof task) : task
 				);
 			}
 		}
-		listed = next.filter((task) => taskMatchesQuery(task, baseQuery()));
+		listed = dedupeTasksById(next.filter((task) => taskMatchesQuery(task, baseQuery())));
 	});
 
 	$effect(() => {
@@ -342,18 +350,24 @@
 						nextCursors[column.value] = pages[index].nextCursor;
 						nextHasMore[column.value] = Boolean(pages[index].nextCursor);
 					});
-					// Per-column soft refresh so window-tail pruning matches each status page.
-					listed = (
-						reset
+					// Per-column soft refresh. Ids present in any column page must not
+					// stay under an old status in another slice (duplicate cards).
+					const incomingIds = new Set(pages.flatMap((page) => page.tasks.map((t) => t.id)));
+					listed = dedupeTasksById(
+						(reset
 							? pages.flatMap((page) => page.tasks)
 							: TASK_STATUSES.flatMap((column, index) =>
 									softRefreshTasks(
-										listed.filter((task) => task.status === column.value),
+										listed.filter(
+											(task) =>
+												task.status === column.value && !incomingIds.has(task.id)
+										),
 										pages[index].tasks,
 										{ clearIfEmpty: !pages[index].nextCursor }
 									)
 								)
-					).filter((task) => taskMatchesQuery(task, query));
+						).filter((task) => taskMatchesQuery(task, query))
+					);
 					kanbanCursors = nextCursors;
 					kanbanHasMore = nextHasMore;
 					if (pages[0].counts) counts = pages[0].counts;

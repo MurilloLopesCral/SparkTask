@@ -62,6 +62,7 @@
 	},
 	"dependencies": {
 		"@lucide/svelte": "^1.45.0",
+		"ably": "^2.30.0",
 		"better-auth": "^1.7.2",
 		"cloudinary": "^2.11.0",
 		"highlight.js": "^11.12.0",

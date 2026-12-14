@@ -657,9 +657,11 @@ export async function callMcpTool(
 			if (!allowed.includes(status as (typeof allowed)[number])) {
 				return toolError('Status inválido.');
 			}
-			await updateTaskFields(taskId, {
-				status: status as (typeof allowed)[number]
-			});
+			await updateTaskFields(
+				taskId,
+				{ status: status as (typeof allowed)[number] },
+				ctx.userId
+			);
 			return toolResult({ ok: true, taskId, status });
 		}
 		case 'start_execution': {

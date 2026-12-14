@@ -11,8 +11,35 @@
 
 	onMount(async () => {
 		if (!pwaInfo) return;
+		const { toast } = await import('svelte-sonner');
 		const { registerSW } = await import('virtual:pwa-register');
-		registerSW({ immediate: true });
+
+		const updateSW = registerSW({
+			immediate: true,
+			onNeedRefresh() {
+				toast.message('Atualização disponível', {
+					description: 'Há uma nova versão do Spark. Atualize para carregar as mudanças.',
+					duration: Infinity,
+					action: {
+						label: 'Atualizar',
+						onClick: () => {
+							// Ctrl+Shift+R-ish: wipe Cache Storage, activate waiting SW, reload.
+							void (async () => {
+								try {
+									if ('caches' in window) {
+										const keys = await caches.keys();
+										await Promise.all(keys.map((key) => caches.delete(key)));
+									}
+								} catch {
+									/* still update */
+								}
+								await updateSW(true);
+							})();
+						}
+					}
+				});
+			}
+		});
 	});
 </script>
 
@@ -33,9 +60,11 @@
 		unstyled: true,
 		classes: {
 			toast:
-				'flex items-start gap-sm border border-frame bg-canvas p-md w-full shadow-[3px_3px_0_var(--frame)]',
+				'flex flex-wrap items-start gap-sm border border-frame bg-canvas p-md w-full shadow-[3px_3px_0_var(--frame)]',
 			title: 'font-sans text-ui-label uppercase text-ink',
 			description: 'font-serif text-body-sm text-muted-foreground',
+			actionButton:
+				'ml-auto shrink-0 border border-frame bg-ink px-sm py-xs font-sans text-ui-label uppercase text-canvas',
 			error: 'border-l-4 border-l-dell-red',
 			success: 'border-l-4 border-l-tint-sage'
 		}

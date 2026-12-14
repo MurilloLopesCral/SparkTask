@@ -108,6 +108,41 @@ export function softRefreshTasks(
 	return [...fresh, ...updated];
 }
 
+/** Merge a realtime/local upsert into the in-memory list (newest-first for inserts). */
+export function upsertListedTask(current: VisibleTask[], incoming: VisibleTask): VisibleTask[] {
+	const without = current.filter((task) => task.id !== incoming.id);
+	const prev = current.find((task) => task.id === incoming.id);
+	const merged = {
+		...incoming,
+		executions:
+			incoming.executions?.length > 0 ? incoming.executions : (prev?.executions ?? incoming.executions)
+	} as VisibleTask;
+	return [merged, ...without];
+}
+
+/**
+ * Kanban soft-refresh can briefly yield the same id in two columns (old status
+ * kept in one slice + server row in another). One row per id; newer updatedAt wins.
+ */
+export function dedupeTasksById(tasks: VisibleTask[]): VisibleTask[] {
+	const byId = new Map<string, VisibleTask>();
+	for (const task of tasks) {
+		const prev = byId.get(task.id);
+		if (!prev) {
+			byId.set(task.id, task);
+			continue;
+		}
+		const prevAt = new Date(prev.updatedAt).getTime();
+		const nextAt = new Date(task.updatedAt).getTime();
+		byId.set(task.id, nextAt >= prevAt ? task : prev);
+	}
+	return [...byId.values()].sort((a, b) => {
+		const dt = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+		if (dt !== 0) return dt;
+		return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+	});
+}
+
 /** Drop rows that no longer match the active server filters (e.g. "Somente minhas"). */
 export function taskMatchesQuery(task: VisibleTask, query: TaskListQuery) {
 	if (query.projectId && task.projectId !== query.projectId) return false;
