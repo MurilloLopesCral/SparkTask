@@ -1,6 +1,7 @@
 ﻿export type MarkdownAction =
 	| 'bold'
 	| 'italic'
+	| 'strikethrough'
 	| 'code'
 	| 'codeblock'
 	| 'unordered'
@@ -38,6 +39,13 @@ const HEADING_PREFIX: Record<string, string> = {
 export const MARKDOWN_SHORTCUTS: MarkdownShortcut[] = [
 	{ action: 'bold', label: 'Negrito', mod: 'mod', code: 'KeyB', displayKeys: ['Mod', 'B'] },
 	{ action: 'italic', label: 'Itálico', mod: 'mod', code: 'KeyI', displayKeys: ['Mod', 'I'] },
+	{
+		action: 'strikethrough',
+		label: 'Riscado',
+		mod: 'mod-shift',
+		code: 'KeyX',
+		displayKeys: ['Mod', 'Shift', 'X']
+	},
 	{ action: 'code', label: 'Código inline', mod: 'mod', code: 'KeyE', displayKeys: ['Mod', 'E'] },
 	{
 		action: 'codeblock',
@@ -263,6 +271,8 @@ export function applyMarkdownAction(
 			return wrapInline(value, start, end, '**', '**', 'negrito');
 		case 'italic':
 			return wrapInline(value, start, end, '*', '*', 'itálico');
+		case 'strikethrough':
+			return wrapInline(value, start, end, '~~', '~~', 'riscado');
 		case 'code':
 			return wrapInline(value, start, end, '`', '`', 'código');
 		case 'codeblock':

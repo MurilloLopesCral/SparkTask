@@ -401,6 +401,9 @@
 	.markdown-body strong {
 		font-weight: 700;
 	}
+	.markdown-body del {
+		text-decoration: line-through;
+	}
 	.markdown-body a {
 		color: var(--mosaic-link);
 		text-decoration: underline;

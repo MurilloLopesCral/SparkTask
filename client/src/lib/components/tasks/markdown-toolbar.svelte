@@ -2,6 +2,7 @@
 	import {
 		Bold,
 		Italic,
+		Strikethrough,
 		Code,
 		SquareCode,
 		List,
@@ -79,6 +80,16 @@
 		title="Itálico"
 	>
 		<Italic />
+	</Button>
+	<Button
+		type="button"
+		variant="ghost"
+		size="icon-xs"
+		onclick={() => runAction('strikethrough')}
+		aria-label="Riscado"
+		title="Riscado"
+	>
+		<Strikethrough />
 	</Button>
 	<Button
 		type="button"
